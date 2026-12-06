@@ -6,7 +6,7 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-Versão experimental 0.2.0. O GitHub Pages está habilitado, e a primeira publicação foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
+Versão experimental 0.2.0. O GitHub Pages está habilitado, e a publicação do catálogo foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
 
 **[Abrir demonstração](https://rogerin.github.io/keycore-1bit-lab/)** · [Ver publicações e testes](https://github.com/rogerin/keycore-1bit-lab/actions) · [Registro de validação](./docs/VALIDACAO.md)
 
@@ -101,7 +101,7 @@ JSON válido em uma entrada livre não prova fidelidade semântica. Somente os c
 
 A configuração está em `.github/workflows/pages.yml` e valida o projeto antes de publicar `dist/`. A origem **GitHub Actions** já está habilitada no repositório `rogerin/keycore-1bit-lab`.
 
-Cada atualização na branch `main` executa instalação pelo lockfile, testes, build e deploy. O workflow também pode ser iniciado manualmente. Em um fork, selecione **Pages > Build and deployment > Source > GitHub Actions** antes da primeira publicação.
+O workflow de publicação executa instalação pelo lockfile, testes, build e deploy a partir da branch `main`. Também pode ser iniciado manualmente. Em um fork, selecione **Pages > Build and deployment > Source > GitHub Actions** antes da primeira publicação.
 
 As Actions estão fixadas em commits. O workflow tem leitura de conteúdo, e a etapa de deploy recebe apenas `pages: write` e `id-token: write`.
 

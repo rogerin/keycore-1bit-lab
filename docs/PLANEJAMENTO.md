@@ -16,7 +16,7 @@ Este documento define o escopo e os critérios. Resultados só devem ser apresen
 | Público | Pessoas interessadas em experimentar e entender IA executada no navegador |
 | Idioma | Português brasileiro |
 | Repositório criado | [`rogerin/keycore-1bit-lab`](https://github.com/rogerin/keycore-1bit-lab), público |
-| Hospedagem | GitHub Pages para aplicação estática, com publicação e abertura da versão 0.1 verificadas; evidência de cada versão registrada separadamente |
+| Hospedagem | GitHub Pages para aplicação estática, com publicação e abertura das versões 0.1 e 0.2 verificadas; evidência de cada versão registrada separadamente |
 | Modelo padrão | `onnx-community/Bonsai-1.7B-ONNX`, representação `q1` |
 | Catálogo da versão 0.2 | Bonsai 1.7B, Qwen2.5 0.5B Instruct ONNX-MHA e Qwen3 0.6B ONNX-OPT |
 | Execução | WebGPU em Web Worker, usando Transformers.js |
@@ -51,7 +51,7 @@ Somente um modelo fica ativo por vez. Na troca, o fluxo libera a sessão anterio
 
 Foram verificadas por requisições HEAD as cinco URLs fixadas dos grafos e dados externos selecionados: todas responderam HTTP 200 e apresentaram `Access-Control-Allow-Origin: *`. Essa verificação comprova disponibilidade dos arquivos e os cabeçalhos observados. Ela não comprova download completo, criação de sessão WebGPU ou inferência.
 
-A evidência de publicação da versão 0.1 descrita acima não valida automaticamente a versão 0.2. A publicação e as verificações do catálogo devem receber um registro próprio em [VALIDACAO.md](./VALIDACAO.md). A geração real, a compatibilidade por modelo, a qualidade em português, a memória e o desempenho continuam pendentes de avaliação em equipamento com GPU disponível. Nenhum modelo foi declarado vencedor.
+A versão 0.2 foi publicada pelo [workflow 47634712719](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47634712719), no commit `7708c2ac09ea8018aa52d208daada612b840bbd8`. O catálogo foi aberto no endereço público, com seleção das três opções, atualização de nomes, tamanhos e rótulos de quantização, e bloqueio de carregamento quando WebGPU está indisponível. O escopo está em [VALIDACAO.md](./VALIDACAO.md). A geração real, a renderização 3D, a compatibilidade por modelo, a qualidade em português, a memória e o desempenho continuam pendentes de avaliação em equipamento com GPU disponível. Nenhum modelo foi declarado vencedor.
 
 ## Experiência do usuário
 

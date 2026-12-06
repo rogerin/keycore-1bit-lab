@@ -11,9 +11,14 @@ Implementado catálogo com Bonsai 1.7B `q1`, Qwen3 0.6B OPT `q4f16` e Qwen2.5 0.
 - Revisão estática da troca de modelos e dos metadados por execução: nenhum problema concreto encontrado no escopo revisado.
 - Revisões e tamanhos conferidos pela API pública do Hugging Face.
 - Requisições HEAD dos cinco arquivos principais fixados, três grafos e dois arquivos de dados externos, retornaram HTTP 200 e `Access-Control-Allow-Origin: *`.
-- Seleção dos modelos, publicação e interface da versão 0.2 ainda aguardam conferência no endereço público neste ponto do registro.
+- Publicação do catálogo concluída: commit [`7708c2ac09ea8018aa52d208daada612b840bbd8`](https://github.com/rogerin/keycore-1bit-lab/commit/7708c2ac09ea8018aa52d208daada612b840bbd8), [workflow 47634712719](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47634712719), com sucesso em 30 segundos.
+- Catálogo aberto no [endereço público](https://rogerin.github.io/keycore-1bit-lab/): três cartões, botões de carregamento e links das revisões fixadas presentes.
+- Seleção de Qwen3, Qwen2.5 e retorno a Bonsai verificadas. O resumo do modelo, o tamanho de download e os rótulos de pesos acompanharam a escolha, distinguindo 1 bit e 4 bits.
+- Etapa 4 no modo didático atualizou a explicação para o modelo selecionado.
+- Sem adaptador WebGPU, os três botões de carregamento ficaram desabilitados com motivo explícito, mantendo seleção e links acessíveis.
+- Layout do catálogo inspecionado em desktop com largura de 1348 pixels. A largura do documento também foi de 1348 pixels, sem transbordamento horizontal nessa condição.
 
-As verificações de arquivos demonstram disponibilidade, sem comprovar inferência. Não houve execução do modelo em GPU nesta etapa. [MODELOS.md](./MODELOS.md) contém os arquivos, revisões e fontes.
+As verificações de arquivos demonstram disponibilidade, sem comprovar inferência. O navegador da inspeção continuou sem WebGL e WebGPU. Não houve download completo acionado pelo aplicativo, carregamento em GPU, renderização 3D real ou execução de modelo nesta etapa. A seleção do catálogo e os rótulos foram verificados no mapa alternativo 2D. [MODELOS.md](./MODELOS.md) contém os arquivos, revisões e fontes.
 
 ## Primeira publicação, versão 0.1.0
 
