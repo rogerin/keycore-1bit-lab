@@ -1,3 +1,5 @@
+import type { ModelKey, ModelSpec } from './lib/models.ts';
+
 export type Phase = 'idle' | 'checking' | 'download' | 'initializing' | 'ready' | 'tokenizing' | 'prefill' | 'decoding' | 'complete' | 'stopped' | 'error';
 export type TaskMode = 'chat' | 'classify' | 'extract' | 'summarize';
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -11,16 +13,16 @@ export type Metrics = {
 };
 export type WorkerCommand =
   | { type: 'check' }
-  | { type: 'load' }
-  | { type: 'generate'; requestId: string; messages: ChatMessage[]; maxNewTokens: number }
+  | { type: 'load'; modelKey: ModelKey }
+  | { type: 'generate'; modelKey: ModelKey; requestId: string; messages: ChatMessage[]; maxNewTokens: number }
   | { type: 'stop' }
   | { type: 'reset' }
   | { type: 'dispose' };
 export type WorkerEvent =
-  | { type: 'capability'; supported: boolean; reason?: string; adapter?: string }
+  | { type: 'capability'; supported: boolean; shaderF16: boolean; reason?: string; adapter?: string }
   | { type: 'phase'; phase: Phase; detail?: string; requestId?: string }
   | { type: 'progress'; loaded: number; total: number; file?: string }
-  | { type: 'ready'; loadMs: number; modelId: string; revision: string; runtimeVersion: string }
+  | { type: 'ready'; modelKey: ModelKey; loadMs: number; modelId: string; revision: string; runtimeVersion: string; dtype: ModelSpec['dtype'] }
   | { type: 'token'; requestId: string; tokenId: number; generatedTokens: number; ttftMs: number; decodeTps: number | null; elapsedMs: number }
   | { type: 'text'; requestId: string; textDelta: string }
   | { type: 'complete'; requestId: string; text: string; metrics: Metrics; stopped: boolean }
@@ -32,9 +34,9 @@ export type RunResult = {
   output: string;
   metrics: Metrics;
   stopped: boolean;
-  model: { id: string; revision: string; runtimeVersion: string };
+  model: { key: ModelKey; id: string; revision: string; runtimeVersion: string; dtype: ModelSpec['dtype'] };
   messages: ChatMessage[];
-  generation: { maxNewTokens: number; doSample: false; contextLimit: number };
+  generation: { maxNewTokens: number; doSample: false; contextLimit: number; enableThinking?: boolean };
   visualizationEnabled: boolean;
   caseId: string | null;
 };

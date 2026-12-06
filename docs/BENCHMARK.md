@@ -33,6 +33,16 @@ Informações de hardware podem ter disponibilidade limitada no navegador. Dado 
 
 Uma execução interrompida pelo operador não é uma resposta completa. Um erro de carregamento ou do runtime conta para o relato de confiabilidade da aplicação e deve ser separado de uma resposta errada do modelo.
 
+## Comparação entre os modelos do catálogo
+
+A versão 0.2 inclui Bonsai 1.7B (`q1`), Qwen3 0.6B OPT (`q4f16`) e Qwen2.5 0.5B Instruct MHA (`q4f16`). Suas revisões e requisitos ficam em `src/lib/models.ts`, com as fontes em [MODELOS.md](./MODELOS.md).
+
+Execute os mesmos casos, limites de contexto e limites de saída em cada opção. Reinicie a conversa entre casos e mantenha o mesmo estado da visualização 3D. Um roteiro completo dos três modelos contém 120 combinações de modelo e caso; essa quantidade é um plano de execução, não um resultado já obtido.
+
+O aplicativo mantém um modelo ativo por vez. A troca limpa o contexto da conversa e preserva os resultados da sessão. A exportação de cada execução identifica a chave do modelo, repositório, revisão, representação dos pesos e configuração de geração. No Qwen3, `enable_thinking` fica desativado para adequar a tarefa ao limite curto de saída da PoC.
+
+A mesma contagem de tokens de saída não equivale ao mesmo volume de texto útil entre tokenizadores diferentes. Compare também tarefa concluída, fidelidade da resposta, tempo total e formato. O número de parâmetros e o tamanho do download não determinam isoladamente velocidade, memória ou qualidade. Não escolha um vencedor antes de medir as tarefas reais nos dispositivos de interesse.
+
 ## Contratos das tarefas
 
 ### Classificação

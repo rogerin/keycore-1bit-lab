@@ -11,13 +11,14 @@ type PipelineSceneProps = {
   didactic: boolean;
   step: number;
   reducedMotion?: boolean;
+  weightsLabel?: string;
 };
 
 const STAGES = [
   { title: 'Texto', short: 'Sua instrução', description: 'A instrução e o histórico formam a entrada do modelo.' },
   { title: 'Tokens', short: 'Texto em números', description: 'O tokenizador transforma o texto em IDs que o modelo pode processar.' },
   { title: 'Contexto', short: 'Leitura inicial', description: 'O modelo processa os tokens de entrada para preparar a geração. Essa etapa é chamada de prefill.' },
-  { title: 'Pesos de 1 bit', short: 'Modelo compacto', description: 'Os pesos são carregados antes da conversa e reutilizados nos cálculos de contexto e geração.' },
+  { title: 'Pesos compactos', short: 'Modelo compacto', description: 'Os pesos são carregados antes da conversa e reutilizados nos cálculos de contexto e geração.' },
   { title: 'Geração', short: 'Um token por vez', description: 'O modelo produz novos tokens em sequência. Na execução real, os pulsos acompanham os tokens emitidos.' },
   { title: 'Resposta', short: 'De volta ao texto', description: 'Os tokens gerados são convertidos em texto e exibidos na conversa.' },
 ] as const;
@@ -51,7 +52,7 @@ function currentStage(props: PipelineSceneProps) {
 
 /** A conceptual topology. Its highlighted stages use observable runtime events. */
 export default function PipelineScene(props: PipelineSceneProps) {
-  const { phase, tokenCount, progress, didactic, step, reducedMotion = false } = props;
+  const { phase, tokenCount, progress, didactic, step, reducedMotion = false, weightsLabel = 'Pesos compactos' } = props;
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Array<HTMLLIElement | null>>([]);
@@ -383,7 +384,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
               aria-current={active === index ? 'step' : undefined}
             >
               <span className="pipeline-scene__index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <span className="pipeline-scene__node-copy"><strong>{stage.title}</strong><small>{stage.short}</small></span>
+              <span className="pipeline-scene__node-copy"><strong>{index === 3 ? weightsLabel : stage.title}</strong><small>{stage.short}</small></span>
             </li>
           ))}
         </ol>

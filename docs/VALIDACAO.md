@@ -1,6 +1,25 @@
 # Registro de validação
 
-Data: 6 de dezembro de 2026. Versão: 0.1.0.
+Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 e 0.2.0.
+
+## Catálogo da versão 0.2.0
+
+Implementado catálogo com Bonsai 1.7B `q1`, Qwen3 0.6B OPT `q4f16` e Qwen2.5 0.5B Instruct MHA `q4f16`. A interface oferece seleção sem download e botão de baixar e carregar para cada opção. O Worker mantém um modelo ativo, libera a sessão anterior ao trocar e verifica o recurso `shader-f16` quando exigido.
+
+- `npm test`: 11 testes passaram, 0 falharam, na versão 0.2.0.
+- TypeScript e build de produção concluídos para o catálogo integrado.
+- Revisão estática da troca de modelos e dos metadados por execução: nenhum problema concreto encontrado no escopo revisado.
+- Revisões e tamanhos conferidos pela API pública do Hugging Face.
+- Requisições HEAD dos cinco arquivos principais fixados, três grafos e dois arquivos de dados externos, retornaram HTTP 200 e `Access-Control-Allow-Origin: *`.
+- Seleção dos modelos, publicação e interface da versão 0.2 ainda aguardam conferência no endereço público neste ponto do registro.
+
+As verificações de arquivos demonstram disponibilidade, sem comprovar inferência. Não houve execução do modelo em GPU nesta etapa. [MODELOS.md](./MODELOS.md) contém os arquivos, revisões e fontes.
+
+## Primeira publicação, versão 0.1.0
+
+Evidência de publicação: commit [`6473f5254e4591f05ad1835028a5db9026a6e050`](https://github.com/rogerin/keycore-1bit-lab/commit/6473f5254e4591f05ad1835028a5db9026a6e050), [workflow 47633286185](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47633286185). Build e deploy concluíram com sucesso; a duração total do workflow foi de 37 segundos. Essa duração é da publicação, não uma medição de inferência.
+
+A [demonstração no GitHub Pages](https://rogerin.github.io/keycore-1bit-lab/) foi aberta com sucesso no Chrome do ambiente de validação. A evidência abaixo se refere a esse commit; mudanças posteriores exigem nova conferência.
 
 ## Evidências disponíveis
 
@@ -12,28 +31,45 @@ Data: 6 de dezembro de 2026. Versão: 0.1.0.
 | Avaliadores de tarefas | Concluído | 8 testes: contratos, gabaritos, campos inventados e revisão humana |
 | Total dos testes automatizados | Concluído | 11 passaram, 0 falharam |
 | Revisão estática da integração | Concluído | Correções de estado, exportação de contexto, pausa da cena e etapas de espera |
-| Teste de interface em navegador local | Pendente | O executável Chromium não está disponível neste ambiente; o wrapper existente aponta para um binário ausente |
-| Layout inspecionado em desktop e celular | Pendente | Ainda não há screenshots ou evidência de navegador da versão integrada |
+| Interface publicada no Chrome do ambiente de validação | Concluído no escopo descrito | Página aberta, controles didáticos e exemplos de entrada inspecionados; detalhes abaixo |
+| Layout desktop em viewport de 1348 pixels | Concluído nessa largura | Largura do documento igual a 1348 pixels, sem transbordamento horizontal observado |
+| Layout em celular e outras larguras | Pendente | Ainda não há evidência de validação mobile |
+| Fallback 2D sem WebGL | Concluído | O navegador informou `GL Disabled`; alternativa 2D permaneceu utilizável |
+| Renderização real da cena Three.js | Pendente | WebGL desabilitado no navegador usado; não houve validação visual da cena 3D |
+| Ausência de adaptador WebGPU | Concluído | Compatibilidade indisponível comunicada e botão de carregar modelo desabilitado |
 | Geração real com WebGPU | Pendente | Nenhum resultado de inferência real foi registrado neste ambiente |
 | Benchmark dos 40 casos | Pendente | Casos e avaliadores foram preparados; qualidade do modelo ainda não medida |
 | Repositório público | Concluído | [`rogerin/keycore-1bit-lab`](https://github.com/rogerin/keycore-1bit-lab) criado como público |
 | Origem do GitHub Pages | Concluído | GitHub Actions selecionado na configuração de Pages pela interface do GitHub |
-| Deploy da aplicação no GitHub Pages | Pendente | Origem configurada e workflow preparado; execução de publicação ainda não confirmada |
-| Endereço público aberto e verificado | Pendente | `https://rogerin.github.io/keycore-1bit-lab/` ainda não foi verificado |
+| Deploy da aplicação no GitHub Pages | Concluído | [Workflow 47633286185](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47633286185) concluiu build e deploy com sucesso |
+| Endereço público aberto e verificado | Concluído | [Demonstração pública](https://rogerin.github.io/keycore-1bit-lab/) aberta no Chrome do ambiente de validação |
 
-A criação do repositório e a configuração da origem de Pages não comprovam que o site já esteja publicado. A conclusão do deploy, a verificação pelo endereço final, a geração real com WebGPU e o benchmark dos 40 casos ainda precisam de evidência.
+A publicação e os controles observados no fallback 2D estão verificados. A renderização 3D, a combinação modelo/runtime/GPU, a qualidade das respostas e o desempenho do modelo ainda não foram validados.
 
-## Verificações a executar no endereço publicado
+## Interações observadas na página publicada
 
-1. Abrir a página, explorar todas as etapas e verificar pausa, próxima etapa e modo ao vivo.
-2. Desligar a cena 3D e confirmar que tarefas, métricas e controles continuam acessíveis.
-3. Conferir layout em desktop e celular, incluindo ausência de rolagem horizontal inesperada.
-4. Confirmar que a página não baixa os pesos antes da ação de carregar o modelo.
-5. Carregar o modelo em um navegador com WebGPU e concluir uma geração real em português.
-6. Conferir que a geração funciona com a rede desligada depois de carregar todos os recursos necessários na aba; não extrapolar esse teste para uma nova abertura offline.
-7. Interromper uma resposta, iniciar nova conversa e confirmar ausência de contexto residual.
-8. Executar um exemplo de cada tarefa e exportar o JSON.
-9. Conferir texto, contexto, parâmetros, modelo, tokens e métricas do arquivo exportado.
-10. Registrar falhas de formato ou semântica e executar o protocolo completo de benchmark.
+- Avanço automático do modo didático e controle de pausa.
+- Seleção direta da etapa 1, seguida de avanço para a etapa 2.
+- Seleção direta da etapa 6.
+- Mudança para o modo ao vivo, com estado de espera.
+- Controles para desligar e religar a opção 3D, no ambiente que usava o fallback 2D.
+- Seleção de Classificar e carregamento da entrada do primeiro exemplo.
+- Seleção de Extrair dados e carregamento da entrada do primeiro exemplo.
 
-Os resultados de CI e build comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima.
+Selecionar exemplos e avançar etapas didáticas não executa nem avalia o modelo. O teste dos controles de 3D também não comprova que a cena foi renderizada: WebGL estava desabilitado.
+
+## Verificações ainda pendentes
+
+1. Abrir a página em navegador com WebGL disponível e inspecionar a cena Three.js, animação, pausa, etapas e movimento reduzido.
+2. Conferir layout em celular e outras larguras, incluindo ausência de rolagem horizontal inesperada.
+3. Inspecionar a rede e confirmar as origens dos arquivos, o início do download por ação do usuário e a ausência de envio das mensagens a um serviço de geração.
+4. Carregar o modelo em um navegador com WebGPU e concluir uma geração real em português.
+5. Conferir que a geração funciona com a rede desligada depois de carregar todos os recursos necessários na aba; não extrapolar esse teste para uma nova abertura offline.
+6. Interromper uma resposta, iniciar nova conversa e confirmar ausência de contexto residual.
+7. Executar um exemplo de cada tarefa e exportar o JSON de uma execução real.
+8. Conferir texto, contexto, parâmetros, modelo, tokens e métricas do arquivo exportado.
+9. Registrar falhas de formato ou semântica e executar o protocolo completo de benchmark, distinguindo visualização ligada e desligada.
+
+Os resultados de CI, build e navegação comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima. Nenhuma taxa de geração, latência de inferência ou medição de memória do modelo foi obtida nesta validação.
+
+O catálogo solicitado após a primeira publicação está registrado na seção da versão 0.2.0. As evidências de interface da versão 0.1 acima não são estendidas automaticamente ao catálogo novo.

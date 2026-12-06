@@ -8,11 +8,9 @@ import {
   type TextGenerationPipeline,
 } from '@huggingface/transformers';
 import { GenerationMetricsTracker } from '../lib/metrics.ts';
+import { getModel, type ModelKey, type ModelSpec } from '../lib/models.ts';
 import type { ChatMessage, Phase, WorkerCommand, WorkerEvent } from '../types.ts';
 
-export const MODEL_ID = 'onnx-community/Bonsai-1.7B-ONNX';
-// Verified public model commit. Pin the tokenizer and ONNX external data together.
-export const MODEL_REVISION = '89d9efdafdad2249a8c8f1568ecf2f1707866d31';
 export const MAX_CONTEXT_TOKENS = 2048;
 export const DEFAULT_MAX_NEW_TOKENS = 256;
 export const MAX_NEW_TOKENS = 512;
@@ -25,6 +23,7 @@ type WorkerScope = {
     gpu?: {
       requestAdapter: () => Promise<{
         info?: { vendor?: string; architecture?: string; description?: string; device?: string };
+        features: { has: (name: string) => boolean };
       } | null>;
     };
   };
@@ -50,6 +49,8 @@ if (env.backends.onnx.wasm) {
 }
 
 let generator: TextGenerationPipeline | null = null;
+let loadedModel: ModelSpec | null = null;
+let loadingModelKey: ModelKey | null = null;
 let loadTask: Promise<void> | null = null;
 let disposeTask: Promise<void> | null = null;
 let lastLoadMs = 0;
@@ -67,7 +68,7 @@ function reportError(error: unknown, requestId?: string) {
   post({ type: 'error', message, requestId });
 }
 
-async function checkWebGpu(): Promise<boolean> {
+async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean }> {
   try {
     if (!scope.isSecureContext) {
       throw new Error('WebGPU requer HTTPS ou localhost. Abra a versão publicada em HTTPS.');
@@ -80,23 +81,27 @@ async function checkWebGpu(): Promise<boolean> {
     const description = info
       ? [info.vendor, info.architecture, info.description].filter(Boolean).join(' · ')
       : '';
-    post({ type: 'capability', supported: true, adapter: description || 'Adaptador WebGPU disponível' });
-    return true;
+    const shaderF16 = adapter.features.has('shader-f16');
+    post({ type: 'capability', supported: true, shaderF16, adapter: description || 'Adaptador WebGPU disponível' });
+    return { supported: true, shaderF16 };
   } catch (error) {
-    post({ type: 'capability', supported: false, reason: errorMessage(error) });
-    return false;
+    post({ type: 'capability', supported: false, shaderF16: false, reason: errorMessage(error) });
+    return { supported: false, shaderF16: false };
   }
 }
 
 function announceReady() {
+  if (!generator || !loadedModel) return;
   post({
     type: 'ready',
+    modelKey: loadedModel.key,
     loadMs: lastLoadMs,
-    modelId: MODEL_ID,
-    revision: MODEL_REVISION,
+    modelId: loadedModel.modelId,
+    revision: loadedModel.revision,
     runtimeVersion: env.version,
+    dtype: loadedModel.dtype,
   });
-  phase('ready', 'Modelo pronto. A próxima resposta será calculada neste dispositivo.');
+  phase('ready', `${loadedModel.name} pronto. A próxima resposta será calculada neste dispositivo.`);
 }
 
 async function disposeTensors(tensors: (Tensor | undefined)[]) {
@@ -129,31 +134,56 @@ async function warmUp(candidate: TextGenerationPipeline) {
   }
 }
 
-async function loadModel() {
+async function loadModel(modelKey: ModelKey) {
+  // Validate against the bundled catalog. Never fetch arbitrary model IDs sent
+  // through messages from the UI.
+  const model = getModel(modelKey);
   if (activeRun) {
     post({ type: 'error', message: 'Aguarde a geração terminar antes de carregar o modelo.' });
     return;
   }
-  if (loadTask) return loadTask;
-  if (disposeTask) await disposeTask;
-  if (generator) {
+  if (loadTask) {
+    if (loadingModelKey === modelKey) return loadTask;
+    post({ type: 'error', message: 'Um modelo ainda está carregando. Aguarde antes de escolher outro.' });
+    return;
+  }
+  if (generator && loadedModel?.key === modelKey && !disposeTask) {
     announceReady();
     return;
   }
 
+  // Revoke the previous loaded state synchronously, before any await. Only one
+  // pipeline may occupy memory and generation must never use the old model
+  // while a new selection is loading or fails its capability check.
+  const previousGenerator = generator;
+  generator = null;
+  loadedModel = null;
+  loadingModelKey = modelKey;
+  lastLoadMs = 0;
+
   loadTask = (async () => {
+    if (disposeTask) await disposeTask;
+    if (previousGenerator) {
+      phase('initializing', 'Liberando o modelo anterior antes de carregar a nova seleção.');
+      await previousGenerator.dispose();
+    }
+    stoppingCriteria.reset();
     phase('checking', 'Verificando acesso à GPU do navegador.');
-    if (!(await checkWebGpu())) {
+    const capability = await checkWebGpu();
+    if (!capability.supported) {
       throw new Error('Este navegador não disponibilizou uma GPU compatível. A inferência local não foi iniciada.');
+    }
+    if (model.requiresShaderF16 && !capability.shaderF16) {
+      throw new Error(`${model.name} usa q4f16 e requer o recurso shader-f16. Esta GPU não o disponibiliza. Escolha Bonsai 1.7B (q1) ou use outro dispositivo compatível.`);
     }
     const startedAt = performance.now();
     let candidate: TextGenerationPipeline | null = null;
     try {
-      phase('download', 'Carregando os arquivos q1. O cache do navegador será usado quando disponível.');
-      candidate = await pipeline('text-generation', MODEL_ID, {
+      phase('download', `Carregando ${model.name} (${model.dtype}). O cache do navegador será usado quando disponível.`);
+      candidate = await pipeline('text-generation', model.modelId, {
         device: 'webgpu',
-        dtype: 'q1',
-        revision: MODEL_REVISION,
+        dtype: model.dtype,
+        revision: model.revision,
         progress_callback: (info) => {
           if (info.status === 'progress_total') {
             post({ type: 'progress', loaded: info.loaded, total: info.total });
@@ -163,6 +193,7 @@ async function loadModel() {
       phase('initializing', 'Inicializando a sessão WebGPU e aquecendo os kernels com um token.');
       await warmUp(candidate);
       generator = candidate;
+      loadedModel = model;
       candidate = null;
       lastLoadMs = performance.now() - startedAt;
       if (deferredAction !== 'dispose') announceReady();
@@ -178,6 +209,7 @@ async function loadModel() {
     reportError(error);
   } finally {
     loadTask = null;
+    loadingModelKey = null;
     await applyDeferredAction();
   }
 }
@@ -203,8 +235,13 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
     return;
   }
   const currentGenerator = generator;
-  if (!currentGenerator) {
+  const currentModel = loadedModel;
+  if (!currentGenerator || !currentModel) {
     reportError(new Error('Carregue o modelo antes de iniciar a geração.'), command.requestId);
+    return;
+  }
+  if (command.modelKey !== currentModel.key) {
+    reportError(new Error('O modelo selecionado não corresponde ao carregado. Carregue a seleção atual antes de gerar.'), command.requestId);
     return;
   }
 
@@ -232,6 +269,10 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
       return_dict: true,
       return_tensor: true,
       truncation: false,
+      // The Qwen3 template consumes this option at render time. It inserts an
+      // empty thinking block, avoiding an invisible reasoning budget. Other
+      // templates simply ignore additional context variables.
+      ...{ enable_thinking: currentModel.enableThinking ?? false },
     });
     const inputTokens = inputs.input_ids.dims.at(-1) ?? 0;
     if (inputTokens + maxNewTokens > MAX_CONTEXT_TOKENS) {
@@ -316,6 +357,7 @@ async function disposeModel() {
   if (disposeTask) return disposeTask;
   const currentGenerator = generator;
   generator = null;
+  loadedModel = null;
   disposeTask = (async () => {
     if (currentGenerator) await currentGenerator.dispose();
     lastLoadMs = 0;
@@ -348,7 +390,7 @@ scope.addEventListener('message', ({ data }) => {
       });
       break;
     case 'load':
-      void loadModel().catch((error) => reportError(error));
+      void loadModel(data.modelKey).catch((error) => reportError(error));
       break;
     case 'generate':
       void generate(data).catch((error) => reportError(error, data.requestId));

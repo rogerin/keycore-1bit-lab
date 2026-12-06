@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Demonstrar a execução de um modelo de linguagem com pesos de 1 bit no navegador, acompanhar suas etapas em uma visualização Three.js e avaliar tarefas curtas em português brasileiro com critérios reproduzíveis.
+Demonstrar a execução de um modelo de linguagem com pesos de 1 bit no navegador, acompanhar suas etapas em uma visualização Three.js e avaliar tarefas curtas em português brasileiro com critérios reproduzíveis. A versão 0.2 acrescenta alternativas Qwen em 4 bits para comparação de uso.
 
 A pergunta da PoC é: **o Bonsai consegue realizar tarefas úteis no dispositivo do usuário com qualidade, latência e compatibilidade suficientes para um piloto delimitado?**
 
@@ -16,25 +16,48 @@ Este documento define o escopo e os critérios. Resultados só devem ser apresen
 | Público | Pessoas interessadas em experimentar e entender IA executada no navegador |
 | Idioma | Português brasileiro |
 | Repositório criado | [`rogerin/keycore-1bit-lab`](https://github.com/rogerin/keycore-1bit-lab), público |
-| Hospedagem | GitHub Pages para aplicação estática, com origem GitHub Actions configurada; deploy pendente |
-| Modelo inicial | `onnx-community/Bonsai-1.7B-ONNX`, representação `q1` |
+| Hospedagem | GitHub Pages para aplicação estática, com publicação e abertura da versão 0.1 verificadas; evidência de cada versão registrada separadamente |
+| Modelo padrão | `onnx-community/Bonsai-1.7B-ONNX`, representação `q1` |
+| Catálogo da versão 0.2 | Bonsai 1.7B, Qwen2.5 0.5B Instruct ONNX-MHA e Qwen3 0.6B ONNX-OPT |
 | Execução | WebGPU em Web Worker, usando Transformers.js |
 | Interface | React, TypeScript e Vite |
 | Explicação visual | Three.js, com etapas reais de alto nível e modo didático explicitamente identificado |
 | Dados de exemplo | Somente dados sintéticos versionados |
 | Avaliação | Gabaritos para tarefas estruturadas e rubricas humanas para respostas abertas |
 
-O repositório público foi criado e a origem de publicação do GitHub Pages foi configurada como GitHub Actions. O deploy da aplicação e a verificação do endereço final permanecem pendentes.
+O repositório público foi criado e a origem de publicação do GitHub Pages foi configurada como GitHub Actions. O primeiro [workflow de publicação da versão 0.1](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47633286185) concluiu build e deploy com sucesso, com duração total de 37 segundos, para o commit `6473f5254e4591f05ad1835028a5db9026a6e050`.
 
-O destino planejado para a demonstração é `https://rogerin.github.io/keycore-1bit-lab/`. Esse endereço só deve ser anunciado como disponível depois da confirmação da publicação e de sua abertura com sucesso. A geração real com WebGPU e o benchmark de qualidade também permanecem pendentes, conforme o [registro de validação](./VALIDACAO.md).
+A [demonstração pública](https://rogerin.github.io/keycore-1bit-lab/) foi aberta com sucesso no Chrome do ambiente de validação. Foram verificados controles didáticos e o fallback 2D, em viewport desktop de 1348 pixels, sem transbordamento horizontal nessa largura.
 
-As versões das dependências devem ser fixadas no manifesto e no arquivo de lock. Cada relatório de execução deve identificar modelo, revisão dos pesos, versão do runtime e versão da aplicação.
+Esse navegador estava com WebGL desabilitado e sem adaptador WebGPU. Portanto, a renderização 3D real, a geração com o modelo e o benchmark continuam pendentes, assim como a validação em celular. O [registro de validação](./VALIDACAO.md) detalha o alcance da evidência. As verificações se referem ao commit publicado acima; alterações posteriores precisam de nova conferência.
+
+As versões das dependências devem ser fixadas no manifesto e no arquivo de lock. Cada relatório de execução deve identificar modelo, revisão dos pesos, representação utilizada, versão do runtime e versão da aplicação.
+
+## Catálogo implementado na versão 0.2
+
+O catálogo, a seleção de modelo e o fluxo de download/carregamento foram implementados. A pesquisa usou fichas, configurações e metadados públicos do Hugging Face, com revisões fixadas de 40 caracteres. Os detalhes e as fontes estão em [MODELOS.md](./MODELOS.md).
+
+| Modelo | Representação | Download estimado do pacote | Requisito adicional à disponibilidade de WebGPU |
+|---|---|---:|---|
+| Bonsai 1.7B, padrão | `q1` | 301 MB | O catálogo não exige `shader-f16` |
+| Qwen2.5 0.5B Instruct ONNX-MHA | `q4f16` | 488 MB | `shader-f16` |
+| Qwen3 0.6B ONNX-OPT | `q4f16` | 365 MB | `shader-f16` |
+
+Os tamanhos incluem grafo, dados externos quando necessários, tokenizer e configurações, arredondados para cima em MB decimais. Não representam RAM ou VRAM e não incluem os arquivos da aplicação e do runtime.
+
+O fluxo implementado permite selecionar uma opção e iniciar seu download e carregamento pelo botão principal. O runtime obtém os arquivos necessários e reutiliza o cache quando disponível. Um link técnico direto para o grafo ONNX não equivale ao pacote completo, especialmente nas opções com dados externos.
+
+Somente um modelo fica ativo por vez. Na troca, o fluxo libera a sessão anterior e reinicia o contexto da conversa. Cada execução registra o modelo, a revisão e o `dtype` efetivamente utilizados, preservando a identificação do resultado mesmo depois de outra opção ser selecionada. As opções `q4f16` verificam `shader-f16` antes do carregamento. Qwen3 usa `enable_thinking: false` para o escopo de respostas curtas da PoC.
+
+Foram verificadas por requisições HEAD as cinco URLs fixadas dos grafos e dados externos selecionados: todas responderam HTTP 200 e apresentaram `Access-Control-Allow-Origin: *`. Essa verificação comprova disponibilidade dos arquivos e os cabeçalhos observados. Ela não comprova download completo, criação de sessão WebGPU ou inferência.
+
+A evidência de publicação da versão 0.1 descrita acima não valida automaticamente a versão 0.2. A publicação e as verificações do catálogo devem receber um registro próprio em [VALIDACAO.md](./VALIDACAO.md). A geração real, a compatibilidade por modelo, a qualidade em português, a memória e o desempenho continuam pendentes de avaliação em equipamento com GPU disponível. Nenhum modelo foi declarado vencedor.
 
 ## Experiência do usuário
 
 ### Preparação
 
-Ao abrir a página, a pessoa encontra uma explicação curta da PoC, o modelo escolhido, o tamanho esperado do download e a condição de compatibilidade do navegador. O carregamento do modelo começa por ação explícita.
+Ao abrir a página, a pessoa encontra uma explicação curta da PoC, o catálogo de modelos, o tamanho esperado do download e a condição de compatibilidade do navegador. O carregamento da opção selecionada começa por ação explícita.
 
 O progresso distingue o download dos arquivos da inicialização do motor. Se WebGPU não estiver disponível ou ocorrer um erro de inicialização, a interface apresenta a condição observada e mantém a explicação didática utilizável quando possível.
 
@@ -80,9 +103,10 @@ A visualização precisa de alternativa textual e controles acessíveis. Animaç
 
 | Componente | Responsabilidade |
 |---|---|
-| Interface React | Entrada, estado de carregamento, tarefas, streaming, controles e resultados |
-| Web Worker | Preparação do runtime, carregamento, tokenização e geração |
-| Modelo ONNX | Pesos e configuração do Bonsai em representação `q1` |
+| Interface React | Catálogo, seleção, entrada, estado de carregamento, tarefas, streaming, controles e resultados |
+| Catálogo versionado | IDs, revisões, representações, requisitos e fontes dos três modelos |
+| Web Worker | Preparação do runtime, verificação dos requisitos, carregamento, troca de modelo, tokenização e geração |
+| Modelo ONNX selecionado | Pesos e configuração fixados em `q1` ou `q4f16`, conforme a opção |
 | WebGPU | Execução acelerada no dispositivo compatível |
 | Visualização Three.js | Explicação das etapas e representação dos eventos observados |
 | Avaliadores locais | Validação de JSON e comparação com gabaritos sintéticos |
@@ -167,6 +191,8 @@ Entregas previstas:
 As metas de qualidade propostas para um piloto são 11 acertos em 12 casos de classificação, 11 respostas em 12 com esquema de extração válido e 10 em 12 com todos os campos extraídos corretamente. Esses alvos são hipóteses de planejamento, não resultados já atingidos nem prova de prontidão para produção.
 
 ## Limites e evolução
+
+A pesquisa de fontes e a implementação do catálogo estão concluídas no escopo da versão 0.2. A presença de uma opção e a disponibilidade de seus arquivos não substituem a validação de inferência no navegador. O próximo checkpoint é executar cada modelo em um ambiente compatível e comparar os resultados pelo mesmo protocolo, sem presumir ganho de qualidade ou velocidade pelo nome, pelo tamanho ou pela quantização.
 
 Treinamento do modelo, ajuste fino, RAG, login, banco de dados, integrações com WhatsApp ou CRM, automações e execução de ações externas ficam para incrementos posteriores. Um fallback para um modelo na nuvem só deve ser avaliado separadamente, com a origem de cada resposta identificada.
 

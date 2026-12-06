@@ -1,19 +1,23 @@
 # KeyCore 1-Bit Lab
 
-Laboratório de IA local em português, com Bonsai 1.7B, WebGPU e visualização 3D do pipeline em Three.js.
+Laboratório de IA local em português, com modelos selecionáveis, WebGPU e visualização 3D do pipeline em Three.js. Inclui Bonsai 1.7B em 1 bit e duas alternativas Qwen em 4 bits.
 
 Uma aplicação estática para conversar, classificar mensagens, extrair dados em JSON e resumir textos. O processamento de geração está implementado em um Web Worker, no navegador. O modo didático pode ser explorado antes de baixar o modelo.
 
 ## Estado desta versão
 
-Versão experimental 0.1.0. O código, os 40 casos sintéticos e a configuração de publicação estão preparados. Build de produção e 11 testes de métricas/avaliadores passaram. A inferência real e a compatibilidade precisam ser verificadas em um navegador com WebGPU; este repositório não apresenta resultados de desempenho do modelo como já medidos.
+Versão experimental 0.2.0. O GitHub Pages está habilitado, e a primeira publicação foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
 
-O destino previsto da demonstração é `https://rogerin.github.io/keycore-1bit-lab/`. Confirme a execução de publicação no GitHub antes de tratar esse endereço como disponível.
+**[Abrir demonstração](https://rogerin.github.io/keycore-1bit-lab/)** · [Ver publicações e testes](https://github.com/rogerin/keycore-1bit-lab/actions) · [Registro de validação](./docs/VALIDACAO.md)
+
+O navegador usado para a conferência estava sem WebGL e sem adaptador WebGPU. Nele foram verificados o site e os controles do mapa alternativo 2D. Isso não comprova renderização 3D nem geração real.
 
 ## O que está implementado
 
-- Modelo `onnx-community/Bonsai-1.7B-ONNX`, `dtype: q1`, WebGPU.
-- Carregamento por ação do usuário, com progresso real e cache próprio.
+- Catálogo com Bonsai 1.7B, Qwen3 0.6B e Qwen2.5 0.5B Instruct, com revisões fixas.
+- Botão **Baixar e carregar** em cada opção, progresso real e cache próprio.
+- Um modelo ativo por vez, com liberação da memória e limpeza da conversa ao trocar.
+- Links para consultar as fichas e baixar os arquivos manualmente na origem.
 - Chat em português, histórico em memória da sessão e resposta em streaming.
 - Classificação, extração estruturada e resumo, com exemplos editáveis.
 - Interrupção de geração, limpeza de conversa e liberação do modelo.
@@ -24,7 +28,26 @@ O destino previsto da demonstração é `https://rogerin.github.io/keycore-1bit-
 - 40 casos sintéticos versionados e avaliadores locais para tarefas estruturadas.
 - Layout responsivo e alternativa textual quando WebGL não está disponível.
 
-O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, geração e resposta. A cena não exibe matrizes de atenção, ativações internas ou uma interpretação causal de cada palavra. O modo didático não alimenta métricas nem produz respostas simuladas no chat.
+O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, geração e resposta. Os rótulos acompanham a quantização selecionada: Bonsai usa `q1`; os Qwen usam `q4f16`. A cena não exibe matrizes de atenção, ativações internas ou uma interpretação causal de cada palavra. O modo didático não alimenta métricas nem produz respostas simuladas no chat.
+
+## Escolher, baixar e carregar
+
+1. Abra a demonstração e escolha um dos cartões do catálogo.
+2. Clique em **Baixar e carregar**. O aplicativo obtém os arquivos necessários do Hugging Face, inicializa o modelo e faz um aquecimento curto.
+3. Quando aparecer **Modelo pronto**, selecione uma tarefa e envie uma mensagem.
+4. Para comparar, carregue outra opção e execute o mesmo exemplo. Os resultados exportados identificam o modelo e sua representação.
+
+Não é necessário baixar arquivos nem configurar caminhos manualmente. O cache do navegador pode reutilizar recursos já obtidos; sua permanência depende das políticas e do espaço disponível no navegador. Apenas selecionar um cartão não inicia o download.
+
+| Modelo | Representação usada | Download aproximado do pacote | Proposta para a PoC |
+|---|---|---:|---|
+| Bonsai 1.7B | `q1`, pesos binários e escalas | 301 MB | Explorar a proposta original de 1 bit |
+| Qwen3 0.6B, conversão ONNX OPT | `q4f16`, 4 bits com componentes FP16 | 365 MB | Comparar conversação e tarefas curtas em português |
+| Qwen2.5 0.5B Instruct, conversão ONNX MHA | `q4f16`, 4 bits com componentes FP16 | 488 MB | Comparar seguimento de instruções, classificação e JSON |
+
+Os valores arredondados incluem os arquivos do modelo na variante escolhida, tokenizador e configurações. Não incluem o aplicativo nem seu runtime e não representam RAM/VRAM. Os três modelos são candidatos de avaliação; não há um vencedor de qualidade declarado. As opções Qwen exigem o recurso `shader-f16` da GPU. O catálogo permanece consultável quando o navegador não permite inferência.
+
+O link **Ver arquivos do modelo** abre a origem para download manual. Modelos com dados externos precisam do grafo ONNX e dos arquivos de dados correspondentes, além do tokenizador e das configurações. Um arquivo `.onnx` isolado pode não ser suficiente. Veja [modelos e fontes](./docs/MODELOS.md).
 
 ## Executar localmente
 
@@ -49,17 +72,18 @@ O projeto utiliza o runtime de navegador. `--ignore-scripts` evita o download de
 
 | Item | Configuração |
 |---|---|
-| Modelo | Bonsai 1.7B, conversão ONNX da comunidade Hugging Face |
-| Revisão fixa | `89d9efdafdad2249a8c8f1568ecf2f1707866d31` |
+| Catálogo | `src/lib/models.ts`, com modelo, variante, revisão e requisitos por opção |
+| Modelo inicial | Bonsai 1.7B, conversão ONNX da comunidade Hugging Face |
 | Runtime | Transformers.js 4.3.2 |
 | ONNX Runtime Web resolvido | `1.31.0-dev.20260914-8d85527a0` |
-| Representação | `q1` |
+| Representação | `q1` para Bonsai; `q4f16` para Qwen |
 | Contexto da PoC | 2.048 tokens, incluindo entrada e orçamento da saída |
 | Saída | 256 tokens por padrão; opções de 128, 256 ou 512 |
 | Amostragem | Determinística, `do_sample: false` |
+| Qwen3 | `enable_thinking: false`, para priorizar a resposta dentro do limite curto da PoC |
 | Cache | `keycore-1bit-lab-model-v1` |
 
-O artefato q1 possui aproximadamente 291 MB de dados, 504 kB de grafo e 9,12 MB de tokenizador, mais configurações. O runtime WASM do build ocupa aproximadamente 26,9 MB antes da compressão de transporte. Esses tamanhos não representam a RAM ou VRAM necessária para executar o modelo. A memória total é indicada como indisponível na interface.
+O Bonsai q1 possui aproximadamente 291 MB de dados, 504 kB de grafo e 9,12 MB de tokenizador, mais configurações. O runtime WASM do build ocupa aproximadamente 26,9 MB antes da compressão de transporte. A memória total de execução é indicada como indisponível na interface.
 
 Os pesos são baixados do Hugging Face. Não são armazenados no repositório e não há chave de API ou endpoint remoto para gerar respostas. A aplicação e os recursos estáticos também fazem requisições de rede; isso deve ser distinguido do conteúdo das mensagens. A versão atual usa fontes do Google Fonts, que podem fazer requisições adicionais de recursos tipográficos.
 
@@ -75,14 +99,11 @@ JSON válido em uma entrada livre não prova fidelidade semântica. Somente os c
 
 ## Publicação no GitHub Pages
 
-A configuração está em `.github/workflows/pages.yml` e valida o projeto antes de publicar `dist/`.
+A configuração está em `.github/workflows/pages.yml` e valida o projeto antes de publicar `dist/`. A origem **GitHub Actions** já está habilitada no repositório `rogerin/keycore-1bit-lab`.
 
-1. Criar o repositório público `rogerin/keycore-1bit-lab` e enviar este código à branch `main`.
-2. Nas configurações do repositório, selecionar **Pages > Build and deployment > Source > GitHub Actions**.
-3. Executar o workflow ou enviar um commit à `main`.
-4. Abrir o endereço retornado pelo deploy e verificar os assets, o Worker e uma geração real.
+Cada atualização na branch `main` executa instalação pelo lockfile, testes, build e deploy. O workflow também pode ser iniciado manualmente. Em um fork, selecione **Pages > Build and deployment > Source > GitHub Actions** antes da primeira publicação.
 
-As Actions estão fixadas em commits. O workflow tem leitura de conteúdo, e a etapa de deploy recebe apenas `pages: write` e `id-token: write`. A configuração local do workflow, por si só, não comprova que Pages já foi ativado na conta.
+As Actions estão fixadas em commits. O workflow tem leitura de conteúdo, e a etapa de deploy recebe apenas `pages: write` e `id-token: write`.
 
 O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do projeto. Os arquivos grandes do modelo continuam no Hugging Face; a publicação entrega somente o aplicativo e seu runtime.
 
@@ -92,11 +113,13 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 |---|---|
 | `src/App.tsx` | Interface, contexto da sessão, eventos e exportação |
 | `src/worker/inference.worker.ts` | Modelo, GPU, geração, interrupção e descarte |
+| `src/lib/models.ts` | Catálogo, revisões fixas, formatos e requisitos |
 | `src/components/PipelineScene.tsx` | Cena Three.js e alternativa textual |
 | `src/lib/tasks.ts` | Tarefas, 40 casos e avaliadores |
 | `src/lib/metrics.ts` | Métricas reais de geração |
 | `docs/PLANEJAMENTO.md` | Escopo, arquitetura, sprints e critérios |
 | `docs/BENCHMARK.md` | Protocolo de medição e qualidade |
+| `docs/MODELOS.md` | Critérios de seleção, tamanhos e fontes dos modelos |
 | `docs/VALIDACAO.md` | Evidência de validação e itens pendentes |
 
 ## Referências e atribuições
