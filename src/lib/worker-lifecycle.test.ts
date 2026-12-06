@@ -25,6 +25,7 @@ function deferred<T>() {
 
 function createWorkerHarness(settings: {
   inputTokens?: number;
+  shaderF16?: boolean;
   hints?: CapacityHints;
   runtimeLimits?: Pick<CapacityHints, 'maxBufferSize' | 'maxStorageBufferBindingSize'>;
   runBehavior?: 'success' | 'reject' | 'hang';
@@ -147,7 +148,7 @@ function createWorkerHarness(settings: {
     isSecureContext: true,
     navigator: {
       deviceMemory: settings.hints?.deviceMemoryGiB,
-      gpu: { requestAdapter: async () => ({ limits: settings.hints, features: { has: () => true }, info: { description: 'Test adapter' } }) },
+      gpu: { requestAdapter: async () => ({ limits: settings.hints, features: { has: () => settings.shaderF16 ?? true }, info: { description: 'Test adapter' } }) },
     },
     addEventListener: (_type: string, callback: typeof listener) => { listener = callback; },
     postMessage: (event: WorkerEvent) => {
@@ -263,6 +264,18 @@ test('context validation rejects before OrtRun and leaves the loaded model usabl
 });
 
 const eligibleHints = { deviceMemoryGiB: 8, maxBufferSize: 1024 ** 3, maxStorageBufferBindingSize: 1024 ** 3 };
+
+test('ternary preflight blocks an unsupported GPU or cold-start budget before downloading', async () => {
+  const noF16 = createWorkerHarness({ hints: eligibleHints, shaderF16: false });
+  const smallRam = createWorkerHarness({ hints: { ...eligibleHints, deviceMemoryGiB: 2.5 } });
+  for (const worker of [noF16, smallRam]) {
+    worker.send({ type: 'load', modelKey: 'ternary-bonsai-1.7b' });
+    const error = await worker.waitFor('error');
+    assert.match(error.message, worker === noF16 ? /q2f16.*shader-f16/ : /carga inicial/);
+    assert.equal(error.recovery, undefined);
+    assert.equal(worker.pipelineCalls, 0);
+  }
+});
 
 test('preview and generation apply the same full chat template and a 4096 window admits 2923 + 256', async () => {
   const worker = createWorkerHarness({ inputTokens: 2923, hints: eligibleHints });

@@ -118,7 +118,9 @@ Uma resposta que inventa acesso ao saldo de uma empresa deve ser registrada como
 
 JSON válido não prova que os dados vieram da mensagem. Em uma entrada livre, o avaliador valida o esquema e deixa a correção semântica pendente. Ele não deve promover essa condição a “aprovado”.
 
-O avaliador não conserta a saída do modelo. Aceitar um JSON corrigido por outro componente sem registrar a correção produziria uma medida diferente da capacidade original da geração.
+Na exportação, `runs[].output` guarda o texto original e `evaluation.pass` continua sendo o resultado estrito. Para classificação e extração, `evaluation.normalized` registra uma segunda avaliação com o mesmo esquema e gabarito. O campo `transformation` vale `remove_outer_code_fence` quando a resposta inteira está em um único bloco delimitado por três crases, com a linguagem JSON ou sem linguagem. Nos demais casos vale `none`. Prosa adicional, campos extras, tipos incorretos e JSON incompleto continuam reprovando.
+
+O campo `normalized.value` contém o objeto quando o esquema é válido. Confira `normalized.pass` para interpretar os valores extraídos: um campo pode divergir do gabarito e uma entrada livre requer revisão. A conversa exibe o texto bruto. Quando há remoção dos marcadores, o painel de qualidade também mostra o segundo resultado. Relate os acertos estritos e normalizados em colunas separadas.
 
 ## Medição de desempenho
 

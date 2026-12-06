@@ -21,6 +21,8 @@ export type ContextLimits = {
   modelContextTokens: number;
   kvBytesPerToken: number;
   kvBudgetBytes: number;
+  sessionReserveBytes: number;
+  loadReserveBytes: number;
   reason: string;
 };
 
@@ -41,12 +43,16 @@ export function getContextLimits(model: ModelSpec, hints: CapacityHints = {}): C
   const singleAllocation = Math.min(buffer ?? Infinity, binding ?? Infinity);
   const fullLogits = config.fullLogitBytesPerInputToken;
   const maxLogitBytes = (model.maxInputTokens ?? 0) * (fullLogits ?? 0);
-  // Static policy, not a measurement of available memory. Leave half of
-  // approximate system RAM for the browser/OS, plus 768 MiB for resident
-  // weights and engine workspaces. Share at most 2 GiB between K/V and logits.
-  const dynamicBudget = memoryGiB === undefined
+  // Leave half of approximate system RAM for the browser/OS. Initialization
+  // and decoding are separate phases: use the larger cold-start estimate to
+  // admit the load, and subtract only the resident reserve when sizing K/V.
+  const ramBudget = memoryGiB === undefined ? undefined : Math.floor(memoryGiB * GIB / 2);
+  const sessionReserveBytes = model.memory.sessionMiB * MIB;
+  const loadReserveBytes = model.memory.loadMiB * MIB;
+  const insufficientLoadBudget = ramBudget !== undefined && ramBudget < loadReserveBytes;
+  const dynamicBudget = ramBudget === undefined
     ? DEFAULT_CONTEXT_TOKENS * peakKvBytesPerToken + maxLogitBytes
-    : Math.min(2 * GIB, Math.max(0, Math.floor(memoryGiB * GIB / 2) - 768 * MIB));
+    : Math.min(2 * GIB, Math.max(0, ramBudget - sessionReserveBytes));
   const logitBudget = memoryGiB === undefined ? maxLogitBytes : Math.min(maxLogitBytes, Math.floor(dynamicBudget / 2));
   const kvBudgetBytes = dynamicBudget - logitBudget;
   const maxInputTokens = fullLogits && model.maxInputTokens !== undefined
@@ -61,7 +67,7 @@ export function getContextLimits(model: ModelSpec, hints: CapacityHints = {}): C
   const tensorCeiling = Math.floor(singleAllocation / Math.max(oneKvTensorPerToken, 4 * config.intermediateSize));
   const ceiling = Math.min(appCeiling, config.positions, kvCeiling, tensorCeiling);
   const linearCeiling = Math.floor(ceiling / MIN_CONTEXT_TOKENS) * MIN_CONTEXT_TOKENS;
-  let maxContextTokens = maxInputTokens === 0 ? 0 : linearCeiling;
+  let maxContextTokens = insufficientLoadBudget || maxInputTokens === 0 ? 0 : linearCeiling;
   // Some WebGPU attention kernels materialize [batch, heads, prompt, prompt].
   // During prefill this tensor can coexist with one cache for the whole prompt.
   // At most 16 candidate window sizes; also respect an independent prompt guard.
@@ -72,7 +78,9 @@ export function getContextLimits(model: ModelSpec, hints: CapacityHints = {}): C
     maxContextTokens -= MIN_CONTEXT_TOKENS;
   }
   let reason: string;
-  if (maxContextTokens === 0) {
+  if (insufficientLoadBudget) {
+    reason = `A carga inicial desta variante exige uma reserva estimada de ${model.memory.loadMiB} MiB, acima do orçamento calculado para este aparelho.`;
+  } else if (maxContextTokens === 0) {
     reason = 'O orçamento estimado do aparelho é insuficiente para a menor janela.';
   } else if (maxContextTokens < linearCeiling) {
     reason = 'O tamanho estimado do tensor de atenção durante o prefill restringe a janela neste aparelho.';
@@ -90,6 +98,6 @@ export function getContextLimits(model: ModelSpec, hints: CapacityHints = {}): C
   return {
     modelContextTokens: config.positions, maxContextTokens, maxInputTokens,
     maxOutputTokens: Math.max(0, Math.min(MAX_NEW_TOKENS, maxContextTokens - 1)),
-    kvBytesPerToken, kvBudgetBytes, reason,
+    kvBytesPerToken, kvBudgetBytes, sessionReserveBytes, loadReserveBytes, reason,
   };
 }

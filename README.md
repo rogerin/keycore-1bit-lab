@@ -1,12 +1,16 @@
 # KeyCore IA Lab
 
-Laboratório de IA local em português, com modelos selecionáveis, WebGPU e visualização 3D do pipeline em Three.js. Inclui Bonsai 1.7B em 1 bit e duas alternativas Qwen em 4 bits.
+Laboratório de IA local em português, com modelos selecionáveis, WebGPU e visualização 3D do pipeline em Three.js. Compare pesos binários, ternários e de 4 bits, busque trechos em documentos e transcreva áudio em português.
 
 Uma aplicação estática para conversar, classificar mensagens, extrair dados em JSON e resumir textos. O processamento de geração está implementado em um Web Worker, no navegador. O modo didático pode ser explorado antes de baixar o modelo.
 
 ## Estado desta versão
 
-A versão experimental 0.4.0 permite ajustar **Contexto total** e **Reserva de saída** junto à mensagem. Depois de carregar o modelo, o contador usa o tokenizador da revisão selecionada e inclui instruções, histórico e formatação da conversa.
+A versão 0.5.0 acrescenta o **Ternary-Bonsai 1.7B** como opção experimental e mantém o Bonsai binário como seleção inicial. Na classificação e extração, a avaliação registra o resultado estrito e também reconhece um objeto JSON envolvido em um único bloco Markdown. A resposta bruta continua disponível no chat e nos resultados exportados.
+
+Em **Ferramentas para documentos e áudio**, o E5 busca até três trechos de um texto e o Whisper transcreve um arquivo curto em português. Os modelos carregam sob demanda na CPU e os resultados podem ser inseridos na mensagem para revisão antes do envio.
+
+Os controles permitem ajustar **Contexto total** e **Reserva de saída** junto à mensagem. Depois de carregar o modelo, o contador usa o tokenizador da revisão selecionada e inclui instruções, histórico e formatação da conversa.
 
 Qwen3 e Bonsai concluíram o caso de 2.923 tokens de entrada e 256 reservados em Chrome com WebGPU, usando contexto de 4.096. O Qwen2.5 bloqueou a entrada acima da sua guarda e continuou disponível para a próxima mensagem. Os 40 casos sintéticos e os avaliadores continuam disponíveis para comparar a qualidade do catálogo. [Condições e resultados dos testes](./docs/VALIDACAO.md)
 
@@ -18,7 +22,7 @@ Na conferência da versão 0.3.0, o navegador da equipe estava sem WebGL e sem a
 
 - Temas claro e escuro, preferência persistida e logotipos oficiais da KeyCore.
 - Validação antes da execução, diagnóstico exportável e recuperação limitada do motor após falha de GPU.
-- Catálogo com Bonsai 1.7B, Qwen3 0.6B e Qwen2.5 0.5B Instruct, com revisões fixas.
+- Catálogo com Bonsai 1.7B, Ternary-Bonsai 1.7B, Qwen3 0.6B e Qwen2.5 0.5B Instruct, com revisões fixas.
 - Botão **Baixar e carregar** em cada opção, progresso real e cache próprio.
 - Um modelo ativo por vez, com liberação da memória e limpeza da conversa ao trocar.
 - Links para consultar as fichas e baixar os arquivos manualmente na origem.
@@ -32,7 +36,7 @@ Na conferência da versão 0.3.0, o navegador da equipe estava sem WebGL e sem a
 - 40 casos sintéticos versionados e avaliadores locais para tarefas estruturadas.
 - Layout responsivo e alternativa textual quando WebGL não está disponível.
 
-O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, geração e resposta. Os rótulos acompanham a quantização selecionada: Bonsai usa `q1`; os Qwen usam `q4f16`. A cena não exibe matrizes de atenção, ativações internas ou uma interpretação causal de cada palavra. O modo didático não alimenta métricas nem produz respostas simuladas no chat.
+O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, geração e resposta. Os rótulos acompanham a quantização selecionada: Bonsai usa `q1`, Ternary-Bonsai usa `q2f16` e os Qwen usam `q4f16`. A cena não exibe matrizes de atenção, ativações internas ou uma interpretação causal de cada palavra. O modo didático não alimenta métricas nem produz respostas simuladas no chat.
 
 ## Identidade visual
 
@@ -52,10 +56,17 @@ Não é necessário baixar arquivos nem configurar caminhos manualmente. O cache
 | Bonsai 1.7B | `q1`, pesos binários e escalas | 301 MB | Explorar a proposta original de 1 bit |
 | Qwen3 0.6B, conversão ONNX OPT | `q4f16`, 4 bits com componentes FP16 | 365 MB | Comparar conversação e tarefas curtas em português |
 | Qwen2.5 0.5B Instruct, conversão ONNX MHA | `q4f16`, 4 bits com componentes FP16 | 488 MB | Comparar seguimento de instruções, classificação e JSON |
+| Ternary-Bonsai 1.7B | `q2f16`, pesos ternários em 2 bits com componentes FP16 | 480 MB | Experimentar classificação e extração em português |
 
-Os valores arredondados incluem os arquivos do modelo na variante escolhida, tokenizador e configurações. Não incluem o aplicativo nem seu runtime e não representam RAM/VRAM. Os três modelos são candidatos de avaliação; não há um vencedor de qualidade declarado. As opções Qwen exigem o recurso `shader-f16` da GPU. O catálogo permanece consultável quando o navegador não permite inferência.
+Os valores arredondados incluem os arquivos do modelo na variante escolhida, tokenizador e configurações. Não incluem o aplicativo nem seu runtime e não representam RAM/VRAM. A qualidade observada varia por tarefa. Os dois Qwen e o Ternary-Bonsai exigem o recurso `shader-f16` da GPU. O catálogo permanece consultável quando o navegador não permite inferência.
 
 O link **Ver arquivos do modelo** abre a origem para download manual. Modelos com dados externos precisam do grafo ONNX e dos arquivos de dados correspondentes, além do tokenizador e das configurações. Um arquivo `.onnx` isolado pode não ser suficiente. Veja [modelos e fontes](./docs/MODELOS.md).
+
+## Pesquisar em documentos e transcrever áudio
+
+Abra **Ferramentas para documentos e áudio** abaixo dos cartões dos modelos. A busca recebe um texto de até 24.000 caracteres e uma pergunta. O E5 classifica trechos de até 512 tokens com os prefixos do modelo. Cada resultado conserva o texto e o número do parágrafo (linhas em branco são ignoradas). **Inserir pergunta e trecho na mensagem** acrescenta os dois ao rascunho. O contador do modelo de conversa considera o conteúdo inserido.
+
+A transcrição com Whisper é experimental. Confira nomes, números e datas. Ele aceita áudio de até 30 segundos e 8 MiB em um formato que o navegador consiga decodificar. Escolha **Transcrever em português**, revise a transcrição e insira o texto na mensagem se desejar. As duas ferramentas funcionam em CPU, com um Worker local e uma thread WASM. O documento, a pergunta e o áudio são processados em memória. O download inicial é de aproximadamente 136 MB para E5 ou 80 MB para Whisper, além do runtime. Uma ferramenta libera o gerador residente ao iniciar. O histórico e o rascunho ficam disponíveis para a próxima carga do mesmo gerador.
 
 ## Validação, diagnóstico e recuperação
 
@@ -100,7 +111,7 @@ O projeto utiliza o runtime de navegador. `--ignore-scripts` evita o download de
 | Modelo inicial | Bonsai 1.7B, conversão ONNX da comunidade Hugging Face |
 | Runtime | Transformers.js 4.3.2 |
 | ONNX Runtime Web resolvido | `1.31.0-dev.20260914-8d85527a0` |
-| Representação | `q1` para Bonsai; `q4f16` para Qwen |
+| Representação | `q1` para Bonsai, `q2f16` para Ternary-Bonsai e `q4f16` para Qwen |
 | Contexto total | Ajustável a partir de 256 tokens, com padrão de até 2.048 e teto experimental de 4.096 em Bonsai e Qwen3 elegíveis |
 | Guarda do Qwen2.5 MHA | Até 512 tokens de entrada, incluindo instruções e histórico |
 | Reserva de saída | De 1 a 512 tokens, com padrão de 256 e pelo menos um token de contexto disponível para entrada |
@@ -149,6 +160,7 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 |---|---|
 | `src/App.tsx` | Interface, contexto da sessão, eventos e exportação |
 | `src/worker/inference.worker.ts` | Modelo, GPU, geração, interrupção e descarte |
+| `src/worker/specialist.worker.ts` | Busca por significado com E5 e transcrição local com Whisper |
 | `src/lib/models.ts` | Catálogo, revisões fixas, formatos e requisitos |
 | `src/lib/context-limits.ts` | Orçamento estimado de memória e limites efetivos por modelo e aparelho |
 | `src/components/PipelineScene.tsx` | Cena Three.js e alternativa textual |

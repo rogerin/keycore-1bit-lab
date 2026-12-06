@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { version as APP_VERSION } from '../package.json';
+import LocalTools from './components/LocalTools';
 import PipelineScene from './components/PipelineScene';
 import { tasks, benchmarkCases, evaluateOutput } from './lib/tasks';
 import { DEFAULT_MODEL_KEY, getModel, MODELS, type ModelKey, type ModelSpec } from './lib/models';
@@ -22,6 +23,7 @@ const phaseLabels: Record<Phase, string> = {
   stopped: 'Geração interrompida', error: 'Atenção necessária',
 };
 const metadataFor = (spec: ModelSpec): RunResult['model'] => ({ key: spec.key, id: spec.modelId, revision: spec.revision, runtimeVersion: '4.3.2', dtype: spec.dtype });
+const weightBits: Record<ModelSpec['dtype'], string> = { q1: '1 bit', q2f16: '2 bits', q4f16: '4 bits' };
 const initialModel = metadataFor(getModel(DEFAULT_MODEL_KEY));
 const exampleFragments = ['Explique', ' como', ' funciona', ' uma', ' IA', ' local', '.'];
 type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; pending?: boolean; failed?: boolean };
@@ -74,6 +76,8 @@ function exportJson(name: string, value: unknown) {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(savedTheme);
+  const specialistLock = useRef(false);
+  const [specialistActive, setSpecialistActive] = useState(false);
   const [workerEpoch, setWorkerEpoch] = useState(0);
   const [recoveryNeeded, setRecoveryNeeded] = useState(false);
   const [recoveryStage, setRecoveryStage] = useState<'idle' | 'checking' | 'loading' | 'manual'>('idle');
@@ -308,7 +312,7 @@ export default function App() {
   const remaining = inputTokens === null ? null : contextLimit - maxNewTokens - inputTokens;
   const exceedsPrefill = inputTokens !== null && limits.maxInputTokens !== undefined && inputTokens > limits.maxInputTokens;
   const canSubmit = loaded && !busy && !!text && maxNewTokens > 0 && inputTokens !== null && inputTokens <= maxInputTokens;
-  const weightsLabel = selectedModel.dtype === 'q1' ? 'Pesos de 1 bit' : 'Pesos de 4 bits';
+  const weightsLabel = `Pesos de ${weightBits[selectedModel.dtype]}`;
   const stages = baseStages.map((stage, index) => index === 3 ? {
     ...stage,
     label: weightsLabel.toUpperCase(),
@@ -322,6 +326,7 @@ export default function App() {
   const visibleStep = didactic ? step : actualStep;
 
   function unavailableReason(spec: ModelSpec) {
+    if (specialistActive || specialistLock.current) return 'Aguarde a ferramenta local ou cancele a operação.';
     if (fatalError) return 'Recarregue a aplicação para reiniciar o motor.';
     if (recoveryStage === 'manual' && workerRef.current === null) return 'O motor está parado. Use Recarregar modelo para tentar novamente.';
     if (capability === null) return 'Verificando compatibilidade com a GPU…';
@@ -352,7 +357,7 @@ export default function App() {
     { code: origin === 'automatic' ? 'RECOVERY_STARTED' : 'MANUAL_RECOVERY_STARTED', modelKey });
   }
   function recoverManually() {
-    if (activeRef.current || loadingKeyRef.current || recoveryPlanRef.current || fatalError) return;
+    if (specialistLock.current || activeRef.current || loadingKeyRef.current || recoveryPlanRef.current || fatalError) return;
     beginRecovery('manual', selectedKeyRef.current);
   }
   function resetConversationView() {
@@ -399,6 +404,24 @@ export default function App() {
     loadedKeyRef.current = null; setLoadedKey(null); setLoadMs(null); setError(''); setErrorDetail(null); resetConversationView();
     send({ type: 'dispose' }); setPhase('idle');
     addLog('Modelo liberado da memória. O cache de arquivos é administrado pelo navegador.');
+  }
+  function startSpecialist() {
+    if (specialistLock.current || loadingKeyRef.current || activeRef.current || recoveryPlanRef.current) return false;
+    specialistLock.current = true;
+    setSpecialistActive(true);
+    // Terminating the generation Worker also covers a previous async dispose.
+    // History and draft belong to React and survive the model hand-off.
+    retireWorker();
+    setFatalError(false); setRecoveryNeeded(false); setRecoveryStage('idle');
+    setError(''); setErrorDetail(null); setLoadedLimits(null);
+    setPhase('idle'); phaseRef.current = 'idle';
+    setWorkerEpoch(++workerGenerationRef.current);
+    return true;
+  }
+  function insertFromTool(content: string) {
+    setInput(previous => previous.trim() ? previous + '\n\n' + content : content);
+    setSelectedCase('');
+    document.getElementById('prompt')?.focus();
   }
   function changeTask(value: TaskMode) {
     if (busy) return;
@@ -510,7 +533,7 @@ export default function App() {
       <section id="laboratorio" className="model-catalog" aria-labelledby="models-title">
         <div className="section-heading catalog-heading">
           <div><span className="section-index">01 / ESCOLHA</span><h2 id="models-title">Um modelo para começar.</h2></div>
-          <span className="catalog-count">3 modelos <span aria-hidden="true">·</span> 1 ativo por vez</span>
+          <span className="catalog-count">{MODELS.length} modelos <span aria-hidden="true">·</span> 1 ativo por vez</span>
         </div>
         <p className="catalog-intro">O botão baixa os arquivos e prepara o modelo. Ao trocar, você começa uma nova conversa e mantém os resultados da sessão para exportar.</p>
         <div className="catalog-grid" role="group" aria-label="Escolha e carregue um modelo">
@@ -523,10 +546,10 @@ export default function App() {
               <label className="catalog-select">
                 <input type="radio" name="local-model" value={spec.key} checked={isSelected} disabled={busy || loading} onChange={() => selectModel(spec.key)} />
                 <strong>{spec.name}</strong>
-                <span className={`catalog-format${spec.dtype === 'q1' ? ' is-binary' : ''}`}>{spec.dtype === 'q1' ? '1 bit' : '4 bits'}</span>
+                <span className={`catalog-format${spec.dtype === 'q1' ? ' is-binary' : ''}`}>{weightBits[spec.dtype]}</span>
               </label>
               <div className="catalog-stats"><span><strong>~{spec.downloadMB} MB</strong> de download</span><span>{spec.parameters} parâmetros</span></div>
-              <p className="catalog-description">{spec.description}</p>
+              <p className="catalog-description">{spec.experimental && <strong className="experimental-label">Experimental · </strong>}{spec.description}</p>
               <p className="catalog-fit"><span>Para explorar</span>{spec.bestFor}</p>
               <div className="catalog-actions">
                 <button className={`catalog-load${isLoaded ? ' is-loaded' : ''}`} aria-label={isLoaded ? `${spec.name} carregado` : `Baixar e carregar ${spec.name}`} disabled={busy || loading || isLoaded || Boolean(reason)} onClick={() => loadModel(spec.key)}><Icon name={isLoaded ? 'check' : 'download'} size={17} />{isLoaded ? 'Carregado nesta sessão' : isLoading ? 'Baixando e preparando…' : 'Baixar e carregar'}</button>
@@ -540,6 +563,9 @@ export default function App() {
         <p className="catalog-footnote">O download começa no seu clique e pode reutilizar o cache do navegador. Os tamanhos são estimativas, sem o runtime, e não representam uso de RAM ou GPU.</p>
       </section>
 
+      <LocalTools blocked={busy || loading || recoveryStage === 'checking' || recoveryStage === 'loading'}
+        generatorLoaded={loaded} onStart={startSpecialist} onEnd={() => { specialistLock.current = false; setSpecialistActive(false); }}
+        insert={insertFromTool} />
       <section className="model-toolbar" aria-label="Estado do modelo">
         <div className="engine-status">
           <span className={`status-orb ${loaded ? 'ready' : loading ? 'loading' : ''}`} aria-hidden="true"><Icon name="bolt" size={20} /></span>
@@ -550,10 +576,10 @@ export default function App() {
       </section>
       {(error || fatalError || recoveryNeeded || capability?.supported === false) && <div className="notice" role="status">
         <strong>{recoveryStage === 'checking' || recoveryStage === 'loading' ? 'Recuperando o modelo' : error || fatalError || recoveryNeeded ? 'O experimento precisa de atenção' : 'Este navegador não disponibilizou uma GPU compatível'}</strong>
-        <p>{error || (fatalError ? 'O motor de IA foi interrompido. Recarregue a aplicação para reiniciá-lo.' : recoveryNeeded ? 'Sua seleção, conversa e resultados foram preservados. A geração não será repetida automaticamente.' : capability?.reason) || 'Use um navegador com WebGPU em HTTPS. Você pode continuar explorando o pipeline didático.'}</p>
+        <p>{error || (fatalError ? 'O motor de IA foi interrompido. Recarregue a aplicação para reiniciá-lo.' : recoveryNeeded ? 'Sua seleção, conversa e resultados foram preservados. A geração não será repetida automaticamente.' : capability?.reason) || 'Use um navegador com WebGPU em HTTPS. A busca em documentos e a transcrição usam a CPU e continuam disponíveis.'}</p>
         {recoveryNeeded && !fatalError && <div className="recovery-actions">
           <p>{recoveryStage === 'checking' ? 'Verificando a GPU no novo motor antes de recarregar o mesmo modelo…' : recoveryStage === 'loading' ? `Recarregando ${selectedModel.name}. Seu texto continuará disponível para um novo envio.` : 'A recuperação automática parou. Ajuste o navegador ou tente recarregar o modelo manualmente.'}</p>
-          <button className="button-outline" disabled={loading || busy || recoveryStage === 'checking' || recoveryStage === 'loading'} onClick={recoverManually}><Icon name="reset" size={15} />Recarregar modelo</button>
+          <button className="button-outline" disabled={specialistActive || loading || busy || recoveryStage === 'checking' || recoveryStage === 'loading'} onClick={recoverManually}><Icon name="reset" size={15} />Recarregar modelo</button>
         </div>}
         {errorDetail && <details className="error-details"><summary>Detalhes técnicos {errorDetail.code && <code>{errorDetail.code}</code>}</summary><pre>{errorDetail.detail || 'O código e os eventos desta falha estão disponíveis no diagnóstico.'}</pre></details>}
         <div className="notice-actions">
@@ -641,7 +667,20 @@ export default function App() {
           <div className="metric-card"><span>Tempo total</span><strong>{live.elapsed ? number(live.elapsed / 1000, 2) : 'N/D'}<small>{live.elapsed ? 's' : ''}</small></strong><p>Da geração até a conclusão ou interrupção</p></div>
         </div>
         <div className="details-grid">
-          <section className="panel evaluation-panel"><div className="minor-heading"><h3>Qualidade da resposta</h3><span className={evaluation?.pass === true ? 'quality-pass' : evaluation?.pass === false ? 'quality-fail' : 'quality-pending'}>{last?.stopped ? 'Interrompido' : evaluation?.pass === true ? 'Passou no teste' : evaluation?.pass === false ? 'Revisar' : 'A avaliar'}</span></div>{evaluation ? <><p>{evaluation.label}</p><ul>{evaluation.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul></> : <p>Execute um teste guiado para verificar classificação ou extração. Resumos e conversa têm critérios de revisão humana. Nenhum resultado foi presumido.</p>}<div className="evaluation-footer">40 casos sintéticos em português. Respostas livres exigem revisão.</div></section>
+          <section className="panel evaluation-panel">
+            <div className="minor-heading"><h3>Qualidade da resposta</h3><span className={evaluation?.pass === true ? 'quality-pass' : evaluation?.pass === false ? 'quality-fail' : 'quality-pending'}>{last?.stopped ? 'Interrompido' : evaluation?.pass === true ? 'Passou no teste' : evaluation?.pass === false ? 'Revisar saída original' : 'A avaliar'}</span></div>
+            {evaluation ? <>
+              <p>{evaluation.normalized && <strong>Saída original · </strong>}{evaluation.label}</p>
+              <ul>{evaluation.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
+              {evaluation.normalized?.transformation === 'remove_outer_code_fence' && <div className="normalized-result">
+                <h4>Após remover os marcadores Markdown</h4>
+                <p>{evaluation.normalized.label}</p>
+                <ul>{evaluation.normalized.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
+                {evaluation.normalized.value && <pre aria-label="JSON após remover marcadores Markdown">{JSON.stringify(evaluation.normalized.value, null, 2)}</pre>}
+              </div>}
+            </> : <p>Execute um teste guiado para verificar classificação ou extração. Resumos e conversa têm critérios de revisão humana. Nenhum resultado foi presumido.</p>}
+            <div className="evaluation-footer">{benchmarkCases.length} casos sintéticos em português. Respostas livres exigem revisão.</div>
+          </section>
           <section className="panel events-panel"><div className="minor-heading"><h3>Validador e eventos</h3><button className="diagnostic-export" onClick={exportDiagnostics}><Icon name="download" size={14} />Exportar diagnóstico</button></div><ol>{logs.length ? logs.slice(0, 5).map(log => <li key={log.id} className={`event-${log.level}`}><time>{log.time}</time><span>{log.text}</span></li>) : <li><span>Aguardando o primeiro evento.</span></li>}</ol></section>
         </div>
         <button className="advanced-toggle" aria-expanded={showDetails} onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Ocultar' : 'Ver'} detalhes técnicos e limites <span aria-hidden="true">{showDetails ? '−' : '+'}</span></button>
@@ -654,6 +693,7 @@ export default function App() {
             <dt>Carregamento total</dt><dd>{loadMs === null ? 'Ainda não medido' : `${number(loadMs / 1000)} s (inclui inicialização)`}</dd>
             <dt>Contexto selecionado</dt><dd>{number(contextLimit)} tokens, com {number(maxNewTokens)} reservados para a saída</dd>
             <dt>Teto de entrada</dt><dd>{number(maxInputTokens)} tokens com os ajustes atuais</dd>
+            <dt>Reserva estimada</dt><dd>{number(limits.loadReserveBytes / 2 ** 20)} MiB na carga inicial e {number(limits.sessionReserveBytes / 2 ** 20)} MiB para pesos e motor em uso</dd>
             <dt>Orçamento de memória</dt><dd>{number(limits.kvBudgetBytes / 2 ** 20)} MiB estimados para cache KV e atenção</dd>
             <dt>RAM / VRAM livre</dt><dd>Medição indisponível nesta PoC</dd>
           </dl></div>

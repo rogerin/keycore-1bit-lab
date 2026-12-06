@@ -9,16 +9,17 @@ const eligible = { deviceMemoryGiB: 8, maxBufferSize: GiB, maxStorageBufferBindi
 const bonsai = getModel('bonsai-1.7b');
 const qwen25 = getModel('qwen2.5-0.5b');
 const qwen3 = getModel('qwen3-0.6b');
+const ternary = getModel('ternary-bonsai-1.7b');
 
 test('pinned positions and batch-one K/V geometry are independent of weight quantization', () => {
-  const limits = [bonsai, qwen25, qwen3].map(model => getContextLimits(model));
-  assert.deepEqual(limits.map(l => l.modelContextTokens), [32768, 32768, 40960]);
-  assert.deepEqual(limits.map(l => l.kvBytesPerToken), [229376, 12288, 114688]);
-  assert.deepEqual(limits.map(l => l.maxContextTokens), [2048, 2048, 2048]);
+  const limits = [bonsai, qwen25, qwen3, ternary].map(model => getContextLimits(model));
+  assert.deepEqual(limits.map(l => l.modelContextTokens), [32768, 32768, 40960, 32768]);
+  assert.deepEqual(limits.map(l => l.kvBytesPerToken), [229376, 12288, 114688, 114688]);
+  assert.deepEqual(limits.map(l => l.maxContextTokens), [2048, 2048, 2048, 2048]);
 });
 
 test('extended context fits 2923 prompt + 256 response on eligible Bonsai and Qwen3 profiles', () => {
-  for (const model of [bonsai, qwen3]) {
+  for (const model of [bonsai, qwen3, ternary]) {
     const limits = getContextLimits(model, eligible);
     assert.equal(limits.maxContextTokens, 4096);
     assert.equal(limits.maxInputTokens, undefined);
@@ -26,6 +27,22 @@ test('extended context fits 2923 prompt + 256 response on eligible Bonsai and Qw
     assert.ok(2923 + 256 <= limits.maxContextTokens);
     assert.ok(4096 * 2 * limits.kvBytesPerToken <= limits.kvBudgetBytes);
   }
+});
+
+test('ternary model checks cold load separately from the steady-state session', () => {
+  const small = getContextLimits(ternary, { ...eligible, deviceMemoryGiB: 2.5 });
+  assert.ok(small.kvBudgetBytes > 0);
+  assert.equal(small.loadReserveBytes, 1536 * MiB);
+  assert.equal(small.sessionReserveBytes, 1024 * MiB);
+  assert.equal(small.maxContextTokens, 0);
+  assert.match(small.reason, /carga inicial/);
+  assert.ok(getContextLimits(qwen3, { ...eligible, deviceMemoryGiB: 2.5 }).maxContextTokens >= 2048);
+
+  // Once admitted, K/V may use the headroom freed after initialization.
+  const fits = getContextLimits(ternary, { ...eligible, deviceMemoryGiB: 3 });
+  assert.equal(fits.kvBudgetBytes, 512 * MiB);
+  assert.ok(fits.maxContextTokens >= 2048);
+  assert.equal(getContextLimits(ternary, { maxBufferSize: GiB, maxStorageBufferBindingSize: GiB }).maxContextTokens, 2048);
 });
 
 test('large buffer limits alone and partial or malformed hardware hints cannot unlock 4096', () => {

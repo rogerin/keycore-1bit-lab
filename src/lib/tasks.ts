@@ -8,10 +8,16 @@ export type TaskDefinition = {
   systemPrompt: string;
 };
 
-export type OutputEvaluation = {
+type EvaluationScore = {
   label: string;
   pass: boolean | null;
   details: string[];
+};
+
+type JsonEvaluation = EvaluationScore & { value?: Record<string, unknown> };
+
+export type OutputEvaluation = EvaluationScore & {
+  normalized?: JsonEvaluation & { transformation: 'none' | 'remove_outer_code_fence' };
 };
 
 export type BenchmarkCase = {
@@ -188,7 +194,7 @@ function knownCase(mode: TaskMode, input?: string): BenchmarkCase | undefined {
   return benchmarkCases.find((item) => item.mode === mode && item.input === normalized);
 }
 
-function compareExpected(value: Record<string, unknown>, testCase: BenchmarkCase | undefined): OutputEvaluation {
+function compareExpected(value: Record<string, unknown>, testCase: BenchmarkCase | undefined): EvaluationScore {
   if (!testCase?.expected) {
     return {
       label: 'Formato válido; revisar conteúdo',
@@ -209,25 +215,15 @@ function compareExpected(value: Record<string, unknown>, testCase: BenchmarkCase
   };
 }
 
-export function evaluateOutput(mode: TaskMode, output: string, input?: string): OutputEvaluation {
-  if (!output.trim()) return { label: 'Resposta vazia', pass: false, details: ['O modelo não produziu texto avaliável.'] };
-  const testCase = knownCase(mode, input);
+const emptyResponse: EvaluationScore = { label: 'Resposta vazia', pass: false, details: ['O modelo não produziu texto avaliável.'] };
 
-  if (mode === 'chat' || mode === 'summarize') {
-    return {
-      label: 'Revisão humana',
-      pass: null,
-      details: testCase?.rubric ?? (mode === 'summarize'
-        ? ['Compare os fatos e as pendências com o texto original.', 'Verifique o limite de três frases e a ausência de informações inventadas.']
-        : ['Verifique clareza em português, cumprimento da instrução e fidelidade ao contexto.', 'Não há avaliação automática da qualidade desta resposta.']),
-    };
-  }
-
+function evaluateJson(mode: 'classify' | 'extract', output: string, testCase?: BenchmarkCase): JsonEvaluation {
+  if (!output.trim()) return emptyResponse;
   let parsed: unknown;
   try {
     parsed = JSON.parse(output.trim());
   } catch {
-    return { label: 'JSON inválido', pass: false, details: ['A tarefa pede somente JSON. Markdown, comentários, texto extra e JSON incompleto não são aceitos.', 'A saída original foi mantida; nenhuma correção automática foi aplicada.'] };
+    return { label: 'JSON inválido', pass: false, details: ['A tarefa exige um objeto JSON completo, sem comentários nem texto adicional.'] };
   }
   if (!isRecord(parsed)) return { label: 'Esquema inválido', pass: false, details: ['A resposta deve ser um objeto JSON. Arrays, valores isolados e null não seguem o esquema.'] };
 
@@ -238,7 +234,7 @@ export function evaluateOutput(mode: TaskMode, output: string, input?: string): 
     if (typeof parsed.categoria !== 'string' || !categories.has(parsed.categoria)) {
       return { label: 'Categoria inválida', pass: false, details: ['Valores permitidos: comercial, suporte, cobranca ou indefinido.'] };
     }
-    return compareExpected(parsed, testCase);
+    return { ...compareExpected(parsed, testCase), value: parsed };
   }
 
   if (Object.keys(parsed).length !== extractionKeys.length || extractionKeys.some((key) => !Object.hasOwn(parsed, key))) {
@@ -251,5 +247,28 @@ export function evaluateOutput(mode: TaskMode, output: string, input?: string): 
   if (parsed.unidades !== null && (typeof parsed.unidades !== 'number' || !Number.isSafeInteger(parsed.unidades) || parsed.unidades < 0)) {
     return { label: 'Tipo inválido', pass: false, details: ['unidades deve ser um número inteiro seguro maior ou igual a zero, ou null. Texto numérico não é aceito.'] };
   }
-  return compareExpected(parsed, testCase);
+  return { ...compareExpected(parsed, testCase), value: parsed };
+}
+
+export function evaluateOutput(mode: TaskMode, output: string, input?: string): OutputEvaluation {
+  const testCase = knownCase(mode, input);
+  if (mode === 'chat' || mode === 'summarize') {
+    if (!output.trim()) return emptyResponse;
+    return {
+      label: 'Revisão humana',
+      pass: null,
+      details: testCase?.rubric ?? (mode === 'summarize'
+        ? ['Compare os fatos e as pendências com o texto original.', 'Verifique o limite de três frases e a ausência de informações inventadas.']
+        : ['Verifique clareza em português, cumprimento da instrução e fidelidade ao contexto.', 'Não há avaliação automática da qualidade desta resposta.']),
+    };
+  }
+
+  const original = evaluateJson(mode, output, testCase);
+  const { label, pass, details } = original;
+  const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```$/i.exec(output.trim());
+  if (fence && !/^[ \t]*```/m.test(fence[1])) {
+    const normalized = evaluateJson(mode, fence[1], testCase);
+    return { label, pass, details, normalized: { ...normalized, transformation: 'remove_outer_code_fence' } };
+  }
+  return { label, pass, details, normalized: { ...original, transformation: 'none' } };
 }

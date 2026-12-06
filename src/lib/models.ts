@@ -1,4 +1,4 @@
-export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b';
+export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b' | 'ternary-bonsai-1.7b';
 
 export type ModelSpec = {
   key: ModelKey;
@@ -7,7 +7,7 @@ export type ModelSpec = {
   name: string;
   family: string;
   parameters: string;
-  dtype: 'q1' | 'q4f16';
+  dtype: 'q1' | 'q4f16' | 'q2f16';
   quantizationLabel: string;
   downloadMB: number;
   description: string;
@@ -18,6 +18,10 @@ export type ModelSpec = {
   downloadUrl: string;
   license: string;
   requiresShaderF16: boolean;
+  experimental?: boolean;
+  // Policy estimates for weights and engine workspaces. Cold initialization
+  // can stage copies of the weights before the decoding session is ready.
+  memory: { sessionMiB: number; loadMiB: number };
   // Position limit and dimensions from the pinned config. Element sizes follow
   // the selected ONNX graph, independently of weight quantization.
   context: {
@@ -64,6 +68,8 @@ const qwen25Id = 'onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA';
 const qwen25Revision = 'b1e71b59c0c33ee49eb562303578961795624293';
 const qwen3Id = 'onnx-community/Qwen3-0.6B-ONNX-OPT';
 const qwen3Revision = '4799e655597b49210adb5c1ebe5b9d3bd04005a0';
+const ternaryId = 'onnx-community/Ternary-Bonsai-1.7B-ONNX';
+const ternaryRevision = '8beb5ca724ad1489e02c7834d065cfce1a759628';
 
 export const DEFAULT_MODEL_KEY: ModelKey = 'bonsai-1.7b';
 
@@ -85,6 +91,7 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(bonsaiId, bonsaiRevision, 'model_q1.onnx'),
     license: 'Apache-2.0',
     requiresShaderF16: false,
+    memory: { sessionMiB: 768, loadMiB: 768 },
     context: { positions: 32768, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 4, intermediateSize: 6144 },
     enableThinking: false,
   },
@@ -105,6 +112,7 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(qwen25Id, qwen25Revision, 'model_q4f16.onnx'),
     license: 'Apache-2.0 (modelo base)',
     requiresShaderF16: true,
+    memory: { sessionMiB: 768, loadMiB: 1024 },
     context: {
       positions: 32768, layers: 24, attentionHeads: 14, kvHeads: 2, headDim: 64, kvElementBytes: 2,
       intermediateSize: 4864, fullLogitBytesPerInputToken: 151936 * 4,
@@ -126,11 +134,34 @@ export const MODELS: readonly ModelSpec[] = [
     downloadMB: 365,
     description: 'Versão ONNX otimizada de um modelo multilíngue da família Qwen3.',
     bestFor: 'Comparar conversação e respostas curtas com o modo thinking desativado.',
-    note: 'Requer shader-f16 e um arquivo de dados externo ao grafo. O botão carrega o pacote necessário. Português está entre os idiomas da família; desempenho e qualidade locais ainda não foram medidos.',
+    note: 'Requer shader-f16. Nos testes em português, o modelo por vezes envolveu o JSON em um bloco Markdown. A avaliação mostra o formato original e se o conteúdo pôde ser aproveitado.',
     ...links(qwen3Id, qwen3Revision, 'model_q4f16.onnx'),
     license: 'Apache-2.0 (modelo base)',
     requiresShaderF16: true,
+    memory: { sessionMiB: 768, loadMiB: 896 },
     context: { positions: 40960, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 2, intermediateSize: 3072 },
+    enableThinking: false,
+  },
+  {
+    key: 'ternary-bonsai-1.7b',
+    modelId: ternaryId,
+    revision: ternaryRevision,
+    name: 'Ternary-Bonsai 1.7B',
+    family: 'Bonsai',
+    parameters: '1,7B',
+    dtype: 'q2f16',
+    quantizationLabel: 'Ternário · 2 bits + FP16',
+    // Graph, external weights, tokenizer, template and configs: 479,531,332 bytes.
+    downloadMB: 480,
+    description: 'Modelo da Prism ML com pesos de três valores (−1, 0 e +1) armazenados em 2 bits.',
+    bestFor: 'Experimentar classificação e extração de dados em português.',
+    note: 'Requer shader-f16. Em um aparelho, completou uma entrada de 2.923 tokens com uma janela de 4.096. A velocidade e o tamanho da janela dependem do dispositivo.',
+    ...links(ternaryId, ternaryRevision, 'model_q2f16.onnx'),
+    license: 'Apache-2.0 (modelo original da Prism ML)',
+    requiresShaderF16: true,
+    experimental: true,
+    memory: { sessionMiB: 1024, loadMiB: 1536 },
+    context: { positions: 32768, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 2, intermediateSize: 6144 },
     enableThinking: false,
   },
 ];

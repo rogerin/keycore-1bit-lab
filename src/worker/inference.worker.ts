@@ -405,7 +405,7 @@ async function loadModel(modelKey: ModelKey) {
       throw new Error('Este navegador não disponibilizou uma GPU compatível. A inferência local não foi iniciada.');
     }
     if (model.requiresShaderF16 && !capability.shaderF16) {
-      throw new Error(`${model.name} usa q4f16 e requer o recurso shader-f16. Esta GPU não o disponibiliza. Escolha Bonsai 1.7B (q1) ou use outro dispositivo compatível.`);
+      throw new Error(`${model.name} usa ${model.dtype} e requer o recurso shader-f16. Esta GPU não o disponibiliza. Escolha Bonsai 1.7B (q1) ou use outro dispositivo compatível.`);
     }
     const adapterLimits = getContextLimits(model, capability.hints);
     if (adapterLimits.maxContextTokens < MIN_CONTEXT_TOKENS) {

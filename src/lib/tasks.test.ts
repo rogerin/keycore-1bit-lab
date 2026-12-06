@@ -67,3 +67,64 @@ test('resumos e chat preservam revisão humana e uma resposta vazia é falha', (
   assert.equal(evaluateOutput('chat', 'Resposta sem validação automática.').pass, null);
   assert.equal(evaluateOutput('summarize', '   ').pass, false);
 });
+
+test('classificação mantém o escore estrito e avalia o mesmo conteúdo após remover apenas os marcadores', () => {
+  const { input, expected } = benchmarkCases.find(item => item.id === 'class-05')!;
+  const json = JSON.stringify(expected);
+  const direct = evaluateOutput('classify', json, input);
+  assert.equal(direct.pass, true);
+  assert.equal(direct.normalized?.transformation, 'none');
+  assert.equal(direct.normalized?.pass, true);
+  assert.deepEqual(direct.normalized?.value, expected);
+
+  const blocks = [
+    ['```json', json, '```'].join('\n'),
+    ['', '```JSON  ', json, '``` ', ''].join('\r\n'),
+    ['```', json, '```'].join('\n'),
+  ];
+  for (const output of blocks) {
+    const result = evaluateOutput('classify', output, input);
+    assert.equal(result.pass, false);
+    assert.equal(result.normalized?.transformation, 'remove_outer_code_fence');
+    assert.equal(result.normalized?.pass, true);
+    assert.deepEqual(result.normalized?.value, expected);
+  }
+});
+
+test('extração distingue formato válido, divergência de conteúdo e dados livres sem gabarito', () => {
+  const { input, expected } = benchmarkCases.find(item => item.id === 'extract-07')!;
+  const fenced = (value: unknown) => ['```json', JSON.stringify(value), '```'].join('\n');
+  assert.equal(evaluateOutput('extract', fenced(expected), input).normalized?.pass, true);
+  const wrong = { ...expected, unidades: 17 };
+  const mismatch = evaluateOutput('extract', fenced(wrong), input);
+  assert.equal(mismatch.normalized?.pass, false);
+  assert.deepEqual(mismatch.normalized?.value, wrong);
+  assert.match(mismatch.normalized!.details.join(' '), /unidades/);
+  const free = evaluateOutput('extract', fenced(expected), 'Texto sem gabarito');
+  assert.equal(free.normalized?.pass, null);
+  assert.deepEqual(free.normalized?.value, expected);
+  for (const invalid of [{}, { ...expected, unidades: '0' }]) {
+    const result = evaluateOutput('extract', fenced(invalid), input);
+    assert.equal(result.normalized?.pass, false);
+    assert.equal(result.normalized?.value, undefined);
+  }
+});
+
+test('prosa, múltiplos blocos e conteúdo inválido continuam rejeitados', () => {
+  const { input, expected } = benchmarkCases.find(item => item.id === 'class-05')!;
+  const json = JSON.stringify(expected);
+  const block = ['```json', json, '```'].join('\n');
+  for (const output of ['Aqui está\n' + block, block + '\nFim', block + '\n' + block, block.replace('json', 'javascript'), block.slice(0, -3), json + '\n' + json]) {
+    const result = evaluateOutput('classify', output, input);
+    assert.equal(result.normalized?.transformation, 'none', output);
+    assert.equal(result.normalized?.pass, false);
+    assert.equal(result.normalized?.value, undefined);
+  }
+  for (const body of ['{"categoria":"suporte",}', '{"categoria":"banana"}', json + '\nComentário', '[]']) {
+    const result = evaluateOutput('classify', ['```json', body, '```'].join('\n'), input);
+    assert.equal(result.normalized?.pass, false);
+    assert.equal(result.normalized?.value, undefined);
+  }
+  assert.equal(evaluateOutput('chat', block).normalized, undefined);
+  assert.equal(evaluateOutput('summarize', block).normalized, undefined);
+});

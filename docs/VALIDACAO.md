@@ -1,6 +1,29 @@
 # Registro de validação
 
-Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.4.0.
+Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.5.0.
+
+## Versão 0.5.0 · Modelos e ferramentas locais
+
+A comparação dos geradores somou 114 execuções em um aparelho com Chrome 158 no macOS, WebGPU Apple Metal 3 e `shader-f16`. Cada modelo recebeu as mesmas 20 mensagens inéditas de classificação (cinco por categoria), 20 de extração, oito diálogos, oito resumos e um documento longo. Os casos curtos usaram geração determinística, contexto de 2.048 e reserva de 128, sem histórico. As 114 respostas brutas, entradas, gabaritos, tempos e revisões estão nos [dados do ensaio](avaliacao-0.5.json).
+
+| Modelo | Classificação estrita | Classificação após remover cerca | Extração estrita | Extração após remover cerca |
+|---|---:|---:|---:|---:|
+| Ternary-Bonsai 1.7B q2f16 | 9/20 | 9/20 | 10/20 | 10/20 |
+| Qwen3 0.6B OPT q4f16 | 0/20 | 10/20 | 0/20 | 6/20 |
+
+Um acerto exige o objeto inteiro, com chaves, tipos e valores iguais ao gabarito. A segunda leitura aceita apenas uma cerca Markdown externa. No conjunto guiado anterior de 12 classificações e 12 extrações por modelo, o mesmo avaliador reproduziu 8 e 5 acertos estritos no Ternary e 0 e 2 no Qwen. Com a cerca removida, o Qwen chegou a 7 e 7. As amostras têm dificuldades diferentes.
+
+Com 2.923 tokens de entrada e 256 reservados em uma janela de 4.096, os dois geradores recuperaram os códigos OPALA, JADE e RUBI na ordem pedida. Cada código aparecia em uma posição diferente do documento. Ambos acrescentaram texto ou formatação ao responder. O tempo total foi de 19,89 s no Ternary e 5,14 s no Qwen. Na interface integrada, o contador barrou a entrada a 2.048 e permitiu gerar a 4.096. A exportação preservou os limites efetivos, o texto original e as duas leituras do JSON.
+
+Os diálogos e resumos estão disponíveis com rubricas para revisão humana. No resumo sobre o estorno, o Ternary preservou a pendência. No pedido de reformulação profissional, repetiu a frase informal. A variedade de resultados justifica apresentar o Ternary como opção experimental. A revisão cega por dois leitores e a reprodução em um segundo aparelho continuam pendentes.
+
+### Busca em documentos e transcrição
+
+As ferramentas foram executadas na interface com modelos INT8 em CPU/WASM e uma thread. Em uma FAQ sintética com oito parágrafos, o E5 recuperou o parágrafo correto entre os três primeiros em 8/8 perguntas. Em 5/8 foi o primeiro. A mediana foi 1,75 s com arquivos em cache, incluindo nova indexação da FAQ. A inserção da pergunta e do trecho preservou o rascunho.
+
+O Whisper transcreveu dois arquivos de voz sintética em português. Houve 12 edições para 22 palavras de referência (WER de 54,5%). O modelo alterou um horário e um dia da semana. A interface permite revisar o texto antes de inseri-lo. O ensaio cobriu também silêncio, áudio acima de 30 segundos, troca de arquivo e cancelamento das duas ferramentas. As frases, vozes, transcrições, critérios de pontuação e rankings da busca acompanham os [dados do ensaio](avaliacao-0.5.json).
+
+Temas claro e escuro foram conferidos em larguras de 320, 390, 768 e 1.280 px. Os cartões, controles de documento e áudio permaneceram dentro da largura da página. Os testes de política exercitaram perfis com pouca RAM e ausência de FP16.
 
 ## Versão 0.4.0 · Contexto e reserva ajustáveis
 

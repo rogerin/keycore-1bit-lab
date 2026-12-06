@@ -4,9 +4,9 @@ Consulta das fontes: 6 de dezembro de 2026. Configuração executável: `src/lib
 
 A aplicação mantém a guarda específica de entrada do Qwen2.5 MHA ao ajustar a janela de contexto. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
 
-O catálogo reúne três opções de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
+O catálogo reúne quatro geradores de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
 
-As opções foram selecionadas por formato, configuração e documentação disponíveis. **Não há vencedor medido, resultado de qualidade em português ou benchmark de GPU obtido para este catálogo.** A compatibilidade final depende da combinação de modelo, runtime, navegador e dispositivo.
+As opções foram selecionadas por formato, configuração e documentação disponíveis. Os ensaios com entradas sintéticas em português e suas limitações estão no [registro de validação](VALIDACAO.md). A compatibilidade final depende da combinação de modelo, runtime, navegador e dispositivo.
 
 ## Opções selecionadas
 
@@ -15,6 +15,7 @@ As opções foram selecionadas por formato, configuração e documentação disp
 | Bonsai 1.7B, padrão | [onnx-community/Bonsai-1.7B-ONNX](https://huggingface.co/onnx-community/Bonsai-1.7B-ONNX) | `q1` | 301 MB |
 | Qwen2.5 0.5B Instruct | [onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA) | `q4f16` | 488 MB |
 | Qwen3 0.6B | [onnx-community/Qwen3-0.6B-ONNX-OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT) | `q4f16` | 365 MB |
+| Ternary-Bonsai 1.7B, experimental | [onnx-community/Ternary-Bonsai-1.7B-ONNX](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX) | `q2f16` | 480 MB |
 
 Os valores representam a soma dos arquivos do modelo relacionados abaixo, em MB decimais, arredondada para cima. Incluem tokenizer e configurações. Excluem aplicação, runtime, sobrecarga de transporte e qualquer uso de RAM ou VRAM. São estimativas do pacote, não uma medição do tráfego de cada carregamento. Arquivos já presentes no cache podem reduzir a transferência.
 
@@ -27,22 +28,24 @@ O número de parâmetros, a arquitetura e a representação mudam entre as opç�
 | `bonsai-1.7b` | `89d9efdafdad2249a8c8f1568ecf2f1707866d31` |
 | `qwen2.5-0.5b` | `b1e71b59c0c33ee49eb562303578961795624293` |
 | `qwen3-0.6b` | `4799e655597b49210adb5c1ebe5b9d3bd04005a0` |
+| `ternary-bonsai-1.7b` | `8beb5ca724ad1489e02c7834d065cfce1a759628` |
 
 Os SHAs foram obtidos pela API pública do Hugging Face. Os caminhos de configuração, grafo e arquivos externos usam a mesma revisão, evitando misturar tokenizer e pesos de versões diferentes.
 
 ## Janela de contexto e orçamento experimental
 
-O Worker lê os limites do aparelho e consulta os dados da revisão carregada. A janela escolhida inclui o prompt renderizado e a reserva de saída. Os valores de `max_position_embeddings` abaixo vêm dos três `config.json` fixados. Os respectivos `tokenizer_config.json` declaram `model_max_length` de 131.072. O catálogo aplica o limite de posições de cada modelo e as restrições adicionais da PoC.
+O Worker lê os limites do aparelho e consulta os dados da revisão carregada. A janela escolhida inclui o prompt renderizado e a reserva de saída. Os valores de `max_position_embeddings` abaixo vêm dos arquivos `config.json` fixados. O catálogo aplica o limite de posições de cada modelo e as restrições adicionais da PoC.
 
 | Modelo e fonte | Posições do modelo | Cache K/V por token, batch 1 | Duas cópias do cache a 4.096 tokens |
 |---|---:|---:|---:|
 | [Bonsai 1.7B](https://huggingface.co/onnx-community/Bonsai-1.7B-ONNX/resolve/89d9efdafdad2249a8c8f1568ecf2f1707866d31/config.json) | 32.768 | 224 KiB | 1.792 MiB |
 | [Qwen2.5 MHA](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA/resolve/b1e71b59c0c33ee49eb562303578961795624293/config.json) | 32.768 | 12 KiB | Janela desabilitada nesta variante |
 | [Qwen3 OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/config.json) | 40.960 | 112 KiB | 896 MiB |
+| [Ternary-Bonsai 1.7B](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX/resolve/8beb5ca724ad1489e02c7834d065cfce1a759628/config.json) | 32.768 | 112 KiB | 896 MiB |
 
 O Bonsai declara YaRN com 8.192 posições originais e fator 4. O custo de uma cópia do cache usa `2 × camadas × cabeças K/V × dimensão da cabeça × bytes por elemento × tokens`. O primeiro fator 2 conta chaves e valores. A estimativa de pico reserva duas cópias para o momento em que o runtime recebe o cache atualizado e ainda conserva o anterior.
 
-A política usa metade da RAM aproximada informada pelo navegador, desconta 768 MiB para pesos e áreas de trabalho do motor e limita o saldo a 2 GiB. No Qwen2.5, até metade desse saldo pode financiar os logits do prefill, até o máximo correspondente a 512 tokens. O restante é o orçamento para cache e atenção. São margens experimentais. O consumo real varia com o runtime, o driver, as ativações e a memória ocupada por outras aplicações.
+A política usa metade da RAM aproximada informada pelo navegador, confere a reserva de carga inicial e desconta a reserva de sessão antes de limitar o saldo a 2 GiB. As estimativas de carga inicial e sessão são 768/768 MiB no Bonsai binário, 1.024/768 MiB no Qwen2.5, 896/768 MiB no Qwen3 e 1.536/1.024 MiB no Ternary-Bonsai. As duas fases usam a mesma cota em momentos distintos. No Qwen2.5, até metade desse saldo pode financiar os logits do prefill, até o máximo correspondente a 512 tokens. O restante é o orçamento para cache e atenção. São margens experimentais. O consumo real varia com o runtime, o driver, as ativações e a memória ocupada por outras aplicações.
 
 Os limites WebGPU de um buffer e de uma ligação de armazenamento restringem separadamente o tamanho de cada tensor. Para a janela total, a política considera um tensor K ou V de uma camada e um intermediário MLP com quatro bytes por elemento. Para Qwen2.5, também verifica se os logits de todas as posições de entrada cabem em uma alocação. O navegador pode arredondar ou omitir a RAM do sistema e WebGPU fornece limites por operação. A VRAM livre permanece desconhecida. [Definição de limites WebGPU](https://www.w3.org/TR/webgpu/#limits) · [Descrição de deviceMemory](https://www.w3.org/TR/device-memory/#sec-device-memory-js-api)
 
@@ -90,6 +93,14 @@ O Bonsai permanece como padrão para preservar a proposta original da PoC: exper
 A inspeção do pequeno grafo ONNX identificado acima encontrou entradas de cache em `FLOAT` e inicializadores `FLOAT`, `UINT8` e `INT64`. O catálogo não exige a capacidade `shader-f16` para essa opção. Isso não substitui o teste de execução dos operadores no dispositivo.
 
 A ficha do [Bonsai ONNX](https://huggingface.co/onnx-community/Bonsai-1.7B-ONNX) identifica a licença Apache-2.0. A qualidade em português deve ser avaliada com os casos da PoC, sem presumir equivalência com resultados de outros modelos da família Qwen.
+
+## Ternary-Bonsai 1.7B e ferramentas especializadas
+
+O grafo `model_q2f16.onnx` tem 358.985 bytes e o arquivo de dados externos tem 470.044.188 bytes. Com tokenizador, template e configurações, o pacote estimado totaliza 479.531.332 bytes. Os pesos representam −1, 0 e +1. O grafo aceita `num_logits_to_keep`; a geração solicita a última posição. A cache K/V usa FP16 e a variante exige `shader-f16`. [Arquivos da revisão testada](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX/tree/8beb5ca724ad1489e02c7834d065cfce1a759628/onnx)
+
+A busca usa o [Multilingual E5 small INT8](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx). A pergunta leva o prefixo `query:` e o trecho leva `passage:`. A média dos embeddings é normalizada antes do cálculo da similaridade por produto escalar. O limite por trecho inclui tokens especiais e prefixo. A classificação recupera até três trechos da fonte para o usuário escolher.
+
+O [Whisper base multilíngue INT8](https://huggingface.co/onnx-community/whisper-base/tree/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c/onnx) usa um encoder e um decoder com cache. O navegador converte o áudio em 16 kHz mono e configura a tarefa de transcrição em português. Cada operação do E5 ou do Whisper utiliza um Worker temporário com WASM em CPU.
 
 ## Qwen2.5 0.5B Instruct
 
