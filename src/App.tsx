@@ -25,9 +25,10 @@ type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; pendi
 type LogItem = { id: number; time: string; text: string };
 type ActiveRun = Pick<RunResult, 'id' | 'input' | 'mode' | 'model' | 'messages' | 'generation' | 'visualizationEnabled' | 'caseId'>;
 
-function Icon({ name, size = 18 }: { name: 'arrow' | 'play' | 'pause' | 'next' | 'download' | 'reset' | 'github' | 'bolt' | 'stop' | 'check' | 'layers'; size?: number }) {
+function Icon({ name, size = 18 }: { name: 'arrow' | 'external' | 'play' | 'pause' | 'next' | 'download' | 'reset' | 'github' | 'bolt' | 'stop' | 'check' | 'layers'; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
+    external: <path d="M6 18 18 6M6 6h12v12" />,
     play: <path d="m8 5 11 7-11 7Z" />,
     pause: <><path d="M8 5v14M16 5v14" /></>,
     next: <><path d="m6 5 10 7-10 7ZM19 5v14" /></>,
@@ -171,7 +172,9 @@ export default function App() {
     const id = setInterval(() => setStep(value => (value + 1) % baseStages.length), 2300);
     return () => clearInterval(id);
   }, [playing, didactic]);
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' }); }, [chat]);
+  useEffect(() => {
+    if (chat.length > 0) chatEnd.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+  }, [chat]);
 
   const task = tasks.find(item => item.id === mode)!;
   const selectedModel = getModel(selectedKey);
@@ -279,7 +282,7 @@ export default function App() {
         <a href="#resultados">Resultados</a>
       </nav>
       <div className="header-links">
-        <a className="institutional-link" href="https://keycore.com.br" target="_blank" rel="noreferrer">Conheça a KeyCore <span aria-hidden="true">↗</span></a>
+        <a className="institutional-link" href="https://keycore.com.br" target="_blank" rel="noreferrer">Conheça a KeyCore <Icon name="external" size={12} /></a>
         <a className="github-link" href="https://github.com/rogerin/keycore-1bit-lab" aria-label="GitHub do projeto" target="_blank" rel="noreferrer"><Icon name="github" size={18} /><span>GitHub</span></a>
       </div>
     </header>
@@ -318,7 +321,7 @@ export default function App() {
               <div className="catalog-actions">
                 <button className={`catalog-load${isLoaded ? ' is-loaded' : ''}`} aria-label={isLoaded ? `${spec.name} carregado` : `Baixar e carregar ${spec.name}`} disabled={busy || loading || isLoaded || Boolean(reason)} onClick={() => loadModel(spec.key)}><Icon name={isLoaded ? 'check' : 'download'} size={17} />{isLoaded ? 'Carregado nesta sessão' : isLoading ? 'Baixando e preparando…' : 'Baixar e carregar'}</button>
                 <p className={`catalog-compatibility${reason && capability !== null ? ' is-unavailable' : ''}`}>{reason || (isLoaded ? 'Ativo na memória deste aparelho' : spec.requiresShaderF16 ? 'GPU compatível com FP16 detectada' : 'Execução local via WebGPU')}</p>
-                <div className="catalog-links"><a href={spec.filesUrl} target="_blank" rel="noreferrer">Ver arquivos do modelo <span aria-hidden="true">↗</span></a><a href={spec.sourceUrl} target="_blank" rel="noreferrer" aria-label={`Ficha de ${spec.name}`}>Ficha <span aria-hidden="true">↗</span></a></div>
+                <div className="catalog-links"><a href={spec.filesUrl} target="_blank" rel="noreferrer">Ver arquivos do modelo <Icon name="external" size={12} /></a><a href={spec.sourceUrl} target="_blank" rel="noreferrer" aria-label={`Ficha de ${spec.name}`}>Ficha <Icon name="external" size={12} /></a></div>
               </div>
               <details className="catalog-details"><summary>Arquivos e licença</summary><p>{spec.note}</p><p>Licença: {spec.license}. O download automático inclui tokenizador e configurações; baixar somente o grafo ONNX não é suficiente.</p></details>
             </article>;

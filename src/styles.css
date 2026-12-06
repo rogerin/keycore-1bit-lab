@@ -46,7 +46,7 @@ button:not(:disabled):active { transform: translateY(1px); }
 .topbar nav a:hover, .institutional-link:hover { color: var(--magenta); }
 .header-links { display: flex; align-items: center; gap: 22px; }
 .institutional-link { color: #475569; font-size: 12px; white-space: nowrap; }
-.institutional-link span { margin-left: 3px; }
+.institutional-link > svg { margin-left: 3px; vertical-align: -1px; }
 .github-link { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 10px 15px; font-size: 13px; font-weight: 500; }
 .github-link:hover { background: var(--surface); }
 
@@ -95,7 +95,7 @@ button:not(:disabled):active { transform: translateY(1px); }
 .catalog-compatibility.is-unavailable { color: #8b5c36; }
 .catalog-links { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; line-height: 1.8; padding: 4px 0 15px; color: #475569; }
 .catalog-links a:hover { color: var(--magenta); }
-.catalog-links a > span { color: var(--muted); margin-left: 3px; }
+.catalog-links a > svg { color: var(--muted); margin-left: 3px; vertical-align: -1px; }
 .catalog-details { border-top: 1px solid #edf1f6; padding-top: 13px; }
 .catalog-details summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 11px; }
 .catalog-details summary::-webkit-details-marker, .token-details summary::-webkit-details-marker { display: none; }
