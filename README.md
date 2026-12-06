@@ -1,4 +1,4 @@
-# KeyCore 1-Bit Lab
+# KeyCore IA Lab
 
 Laboratório de IA local em português, com modelos selecionáveis, WebGPU e visualização 3D do pipeline em Three.js. Inclui Bonsai 1.7B em 1 bit e duas alternativas Qwen em 4 bits.
 
@@ -14,6 +14,7 @@ O navegador usado para a conferência estava sem WebGL e sem adaptador WebGPU. N
 
 ## O que está implementado
 
+- Interface clara com logotipo oficial, Inter e cores extraídas do site da KeyCore.
 - Catálogo com Bonsai 1.7B, Qwen3 0.6B e Qwen2.5 0.5B Instruct, com revisões fixas.
 - Botão **Baixar e carregar** em cada opção, progresso real e cache próprio.
 - Um modelo ativo por vez, com liberação da memória e limpeza da conversa ao trocar.
@@ -29,6 +30,10 @@ O navegador usado para a conferência estava sem WebGL e sem adaptador WebGPU. N
 - Layout responsivo e alternativa textual quando WebGL não está disponível.
 
 O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, geração e resposta. Os rótulos acompanham a quantização selecionada: Bonsai usa `q1`; os Qwen usam `q4f16`. A cena não exibe matrizes de atenção, ativações internas ou uma interpretação causal de cada palavra. O modo didático não alimenta métricas nem produz respostas simuladas no chat.
+
+## Identidade visual
+
+A interface usa a marca oficial e referências de [keycore.com.br](https://keycore.com.br/): base clara, Inter, botões navy e acentos magenta e ciano. O chat, o catálogo e o pipeline compartilham os mesmos componentes e critérios de legibilidade. A origem do logotipo e os tokens observados estão em [docs/DESIGN.md](./docs/DESIGN.md).
 
 ## Escolher, baixar e carregar
 

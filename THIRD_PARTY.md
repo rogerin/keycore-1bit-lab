@@ -12,7 +12,8 @@ O projeto usa os componentes abaixo e preserva os termos de seus autores. Os pes
 | Three.js | 0.183.2 | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE) |
 | React e React DOM | 19.2.4 | [MIT](https://github.com/facebook/react/blob/main/LICENSE) |
 | Vite | 8.0.4 | [MIT](https://github.com/vitejs/vite/blob/main/LICENSE) |
-| Manrope | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/manrope) |
-| DM Sans | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/dmsans) |
+| Inter | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/inter) |
 
 Uma cópia dos avisos de licença das dependências de execução acompanha a pasta `public/licenses/`, incluída no build estático. As demais dependências constam do arquivo de lock e preservam suas licenças originais.
+
+O logotipo KeyCore foi obtido do site oficial, com origem registrada em [public/brand/README.md](./public/brand/README.md). A identidade visual é descrita em [docs/DESIGN.md](./docs/DESIGN.md).

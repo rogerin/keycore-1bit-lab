@@ -2,6 +2,12 @@
 
 Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 e 0.2.0.
 
+## Redesign com a identidade KeyCore
+
+A versão clara usa o logotipo exibido pelo site oficial, Inter, superfícies brancas, texto navy e acentos magenta e ciano. A referência e a origem do asset estão em [DESIGN.md](./DESIGN.md). Os materiais da cena Three.js e o mapa alternativo 2D foram alinhados à mesma paleta.
+
+Esta etapa é uma atualização de apresentação sobre a versão 0.2.0. O Worker, o catálogo de modelos, as revisões fixadas e as fórmulas de métricas permanecem os mesmos. O build de produção e os 11 testes existentes passaram. A comparação do conteúdo anterior ao JSX de `App.tsx` com a versão publicada confirmou que a lógica foi preservada. A revisão estática identificou e corrigiu o nome acessível do link GitHub em telas estreitas; os seletores de tarefa e modo também expõem o estado pressionado. Os rótulos de etapas e unidades das métricas passaram a usar texto secundário com contraste de aproximadamente 4,76:1 sobre branco. A publicação e a inspeção visual desta atualização serão registradas após sua conclusão.
+
 ## Catálogo da versão 0.2.0
 
 Implementado catálogo com Bonsai 1.7B `q1`, Qwen3 0.6B OPT `q4f16` e Qwen2.5 0.5B Instruct MHA `q4f16`. A interface oferece seleção sem download e botão de baixar e carregar para cada opção. O Worker mantém um modelo ativo, libera a sessão anterior ao trocar e verifica o recurso `shader-f16` quando exigido.

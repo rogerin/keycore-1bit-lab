@@ -89,7 +89,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
     }
     setFallback(false);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setClearColor(0x080d17, 0);
+    renderer.setClearColor(0xf8fafc, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.appendChild(renderer.domElement);
 
@@ -100,21 +100,21 @@ export default function PipelineScene(props: PipelineSceneProps) {
 
     const board = new THREE.Group();
     scene.add(board);
-    scene.add(new THREE.AmbientLight(0xb9ceff, 1.6));
-    const light = new THREE.DirectionalLight(0xffffff, 3.4);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.8));
+    const light = new THREE.DirectionalLight(0xffffff, 2.4);
     light.position.set(-3, 7, 4);
     scene.add(light);
-    const rim = new THREE.DirectionalLight(0x0066ff, 4);
+    const rim = new THREE.DirectionalLight(0x1096c6, 1.2);
     rim.position.set(4, 2, -4);
     scene.add(rim);
 
-    const grid = new THREE.GridHelper(15, 35, 0x173153, 0x142038);
+    const grid = new THREE.GridHelper(15, 35, 0xcbd5e1, 0xe2e8f0);
     grid.position.y = -0.42;
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.27;
+    (grid.material as THREE.Material).opacity = 0.38;
     board.add(grid);
 
-    const outlineMaterial = new THREE.LineBasicMaterial({ color: 0x3c6e9b, transparent: true, opacity: 0.3 });
+    const outlineMaterial = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 });
     const nodeMaterials: THREE.MeshStandardMaterial[] = [];
     const ringMaterials: THREE.MeshBasicMaterial[] = [];
     const icons: THREE.Group[] = [];
@@ -142,13 +142,13 @@ export default function PipelineScene(props: PipelineSceneProps) {
       const group = new THREE.Group();
       group.position.set(position[0], position[1], position[2]);
       board.add(group);
-      const accent = index === 3 ? 0xdc3e90 : index === 4 ? 0x00e5f3 : 0x448cff;
+      const accent = index === 3 ? 0xa800a3 : index === 4 ? 0x1096c6 : 0x334155;
       const material = new THREE.MeshStandardMaterial({
-        color: accent, roughness: 0.3, metalness: 0.58,
-        emissive: accent, emissiveIntensity: 0.18,
+        color: accent, roughness: 0.5, metalness: 0.2,
+        emissive: accent, emissiveIntensity: 0.06,
       });
       nodeMaterials.push(material);
-      const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x111f36, roughness: 0.6, metalness: 0.75 });
+      const baseMaterial = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7, metalness: 0.12 });
       const pedestal = addMesh(group, geometry.base, baseMaterial, 0, -0.2);
       pedestals.push(pedestal);
       const ringMaterial = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.38 });
@@ -214,10 +214,10 @@ export default function PipelineScene(props: PipelineSceneProps) {
       const midpoint = start.clone().lerp(end, 0.5);
       midpoint.y += from === 2 && to === 4 ? 0.32 : 0.06;
       const curve = new THREE.QuadraticBezierCurve3(start, midpoint, end);
-      const trackMaterial = new THREE.LineBasicMaterial({ color: from === 3 ? 0x59344e : 0x284466, transparent: true, opacity: 0.8 });
+      const trackMaterial = new THREE.LineBasicMaterial({ color: from === 3 ? 0xd9a2d6 : 0x94a3b8, transparent: true, opacity: 0.8 });
       const track = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), trackMaterial);
       board.add(track);
-      const pulseMaterial = new THREE.MeshBasicMaterial({ color: from === 3 ? 0xf487bf : 0x65f3ff, transparent: true, opacity: 0.9 });
+      const pulseMaterial = new THREE.MeshBasicMaterial({ color: from === 3 ? 0xa800a3 : 0x1096c6, transparent: true, opacity: 0.9 });
       const particles = Array.from({ length: 3 }, () => {
         const particle = new THREE.Mesh(particleGeometry, pulseMaterial);
         particle.visible = false;
@@ -296,10 +296,10 @@ export default function PipelineScene(props: PipelineSceneProps) {
       nodeMaterials.forEach((material, index) => {
         const isActive = index === selected;
         const pulse = isActive && moving ? (Math.sin(time * 2.5) + 1) * 0.08 : 0;
-        material.emissiveIntensity = isActive ? 0.7 + pulse + (index === 4 ? tokenPulse * 0.45 : 0) : 0.12;
+        material.emissiveIntensity = isActive ? 0.2 + pulse + (index === 4 ? tokenPulse * 0.18 : 0) : 0.03;
         ringMaterials[index].opacity = isActive ? 0.9 : 0.2;
         rings[index].scale.setScalar(isActive ? 1.02 + pulse * 0.2 : 1);
-        (pedestals[index].material as THREE.MeshStandardMaterial).color.setHex(isActive ? 0x182f50 : 0x111c2d);
+        (pedestals[index].material as THREE.MeshStandardMaterial).color.setHex(isActive ? 0xcbd5e1 : 0xe2e8f0);
         icons[index].position.y = 0.1 + (isActive && moving ? Math.sin(time * 1.8) * 0.035 : 0);
         if (index === 2 || index === 4) icons[index].rotation.y = moving && isActive ? time * 0.18 : 0.15;
       });
