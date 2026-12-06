@@ -32,9 +32,17 @@ type WorkerScope = {
 };
 
 const scope = globalThis as unknown as WorkerScope;
-const post = (event: WorkerEvent) => scope.postMessage(event);
-const phase = (value: Phase, detail?: string, requestId?: string) =>
+const post = (event: WorkerEvent) => {
+  // Once a runtime fails, only its final recovery event may reach the UI.
+  // A late native GPU operation must not mark an invalid session ready again.
+  if (runtimeFailure || recoveryReported) return;
+  scope.postMessage(event);
+};
+const phase = (value: Phase, detail?: string, requestId?: string) => {
+  if (runtimeFailure) return;
+  currentPhase = value;
   post({ type: 'phase', phase: value, detail, requestId });
+};
 
 // Downloads are public model/runtime assets only. No inference endpoint exists.
 env.allowLocalModels = false;
@@ -54,18 +62,196 @@ let loadingModelKey: ModelKey | null = null;
 let loadTask: Promise<void> | null = null;
 let disposeTask: Promise<void> | null = null;
 let lastLoadMs = 0;
-let activeRun: { requestId: string; stopRequested: boolean } | null = null;
+let activeRun: { requestId: string; stopRequested: boolean; inputTokens: number | null; outputTokens: number } | null = null;
 let deferredAction: 'reset' | 'dispose' | null = null;
 const stoppingCriteria = new InterruptableStoppingCriteria();
+let currentPhase: Phase = 'idle';
+type RuntimeFailure = {
+  error: unknown;
+  code: string;
+  phase: Phase;
+  model: ModelSpec | null;
+  inputTokens: number | null;
+  outputTokens: number;
+  cleanupErrors: string[];
+  pendingNativeCall: boolean;
+};
+let runtimeFailure: RuntimeFailure | null = null;
+let recoveryReported = false;
+let retiredPipeline: TextGenerationPipeline | null = null;
+const releasedPipelines = new WeakSet<TextGenerationPipeline>();
+type DeviceWatch = { subscribe: (listener: (error: unknown) => void) => () => void; stop: () => void };
+let deviceWatch: DeviceWatch | null = null;
+type RuntimeDevice = {
+  lost: Promise<{ reason?: string; message?: string }>;
+  addEventListener?: (type: 'uncapturederror', listener: (event: { error?: unknown }) => void) => void;
+  removeEventListener?: (type: 'uncapturederror', listener: (event: { error?: unknown }) => void) => void;
+};
+type RunResources = {
+  cache: DynamicCache;
+  inputs: { input_ids: Tensor; attention_mask: Tensor; token_type_ids?: Tensor } | null;
+  output: Tensor | null;
+  pending: boolean;
+  abandoned: boolean;
+};
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
+  return String(error);
 }
 
-function reportError(error: unknown, requestId?: string) {
+class RequestValidationError extends Error {
+  code: string;
+  detail: string;
+  constructor(message: string, code: string, detail: Record<string, unknown>) {
+    super(message);
+    this.name = 'RequestValidationError';
+    this.code = code;
+    this.detail = JSON.stringify(detail, null, 2);
+  }
+}
+
+function reportError(error: unknown, requestId?: string, context: { modelKey?: ModelKey; inputTokens?: number } = {}) {
   const message = errorMessage(error);
+  const errorPhase = currentPhase;
   phase('error', message, requestId);
-  post({ type: 'error', message, requestId });
+  post({
+    type: 'error', message, requestId, phase: errorPhase,
+    modelKey: context.modelKey ?? loadedModel?.key ?? loadingModelKey ?? undefined,
+    inputTokens: context.inputTokens,
+    code: error instanceof RequestValidationError ? error.code : undefined,
+    detail: error instanceof RequestValidationError ? error.detail : undefined,
+  });
+}
+
+function stopWatchingDevice() {
+  deviceWatch?.stop();
+  deviceWatch = null;
+}
+
+function invalidateRuntime(error: unknown, code: string, model: ModelSpec | null = loadedModel) {
+  if (!runtimeFailure) {
+    runtimeFailure = {
+      error, code, model, phase: currentPhase,
+      inputTokens: activeRun?.inputTokens ?? null,
+      outputTokens: activeRun?.outputTokens ?? 0,
+      cleanupErrors: [], pendingNativeCall: false,
+    };
+  }
+  retiredPipeline ??= generator;
+  generator = null;
+  loadedModel = null;
+  lastLoadMs = 0;
+  deferredAction = null;
+  stoppingCriteria.interrupt();
+  stopWatchingDevice();
+  return runtimeFailure;
+}
+
+function throwIfRuntimeFailed() {
+  if (runtimeFailure) throw runtimeFailure.error;
+}
+
+function reportRecovery(requestId?: string) {
+  if (!runtimeFailure || recoveryReported) return;
+  const fault = runtimeFailure;
+  const error = fault.error;
+  const detail = JSON.stringify({
+    code: fault.code,
+    phase: fault.phase,
+    inputTokens: fault.inputTokens,
+    outputTokens: fault.outputTokens,
+    model: fault.model ? {
+      key: fault.model.key, id: fault.model.modelId,
+      revision: fault.model.revision, dtype: fault.model.dtype, maxInputTokens: fault.model.maxInputTokens,
+    } : null,
+    runtimeVersion: env.version,
+    onnxRuntimeVersion: env.backends.onnx.versions?.web ?? null,
+    error: { name: error instanceof Error ? error.name : 'Error', message: errorMessage(error), stack: error instanceof Error ? error.stack : undefined },
+    cleanupErrors: fault.cleanupErrors,
+    pendingNativeCall: fault.pendingNativeCall,
+    at: new Date().toISOString(),
+  }, null, 2);
+  recoveryReported = true;
+  scope.postMessage({
+    type: 'error', requestId, code: fault.code, detail, recovery: 'reload-worker',
+    phase: fault.phase, modelKey: fault.model?.key, inputTokens: fault.inputTokens ?? undefined,
+    message: 'O motor local interrompeu esta operação e precisa ser reiniciado. Sua mensagem e os resultados da sessão foram preservados.',
+  });
+}
+
+async function releaseFailedPipeline(candidate: TextGenerationPipeline | null, pending = false) {
+  if (!runtimeFailure) return;
+  runtimeFailure.pendingNativeCall ||= pending;
+  // If device loss leaves OrtRun unresolved, freeing its WASM session while it
+  // is running risks use-after-free. The recovery event makes the UI terminate
+  // this Worker instead. No further commands or late output are accepted here.
+  const pipelineToRelease = candidate ?? retiredPipeline;
+  if (!pipelineToRelease || runtimeFailure.pendingNativeCall || releasedPipelines.has(pipelineToRelease)) return;
+  releasedPipelines.add(pipelineToRelease);
+  if (retiredPipeline === pipelineToRelease) retiredPipeline = null;
+  try {
+    await pipelineToRelease.dispose();
+  } catch (error) {
+    runtimeFailure.cleanupErrors.push(errorMessage(error));
+  }
+}
+
+async function observeRuntimeDevice(model: ModelSpec) {
+  const flags = env.backends.onnx.webgpu as unknown as { device?: RuntimeDevice | Promise<RuntimeDevice> } | undefined;
+  const device = await flags?.device;
+  if (!device?.lost) return;
+  stopWatchingDevice();
+  let stopped = false;
+  const failureListeners = new Set<(error: unknown) => void>();
+  const fail = (error: unknown, code: string) => {
+    if (stopped || runtimeFailure) return;
+    const currentGenerator = generator;
+    const pendingListeners = [...failureListeners];
+    invalidateRuntime(error, code, model);
+    for (const listener of pendingListeners) listener(error);
+    if (!activeRun && !loadTask && !disposeTask) {
+      void releaseFailedPipeline(currentGenerator).then(() => reportRecovery());
+    }
+  };
+  const onError = (event: { error?: unknown }) => fail(event.error ?? new Error('Erro WebGPU sem detalhes.'), 'GPU_UNCAPTURED_ERROR');
+  device.addEventListener?.('uncapturederror', onError);
+  deviceWatch = {
+    subscribe: (listener) => {
+      failureListeners.add(listener);
+      return () => { failureListeners.delete(listener); };
+    },
+    stop: () => { stopped = true; failureListeners.clear(); device.removeEventListener?.('uncapturederror', onError); },
+  };
+  void device.lost.then((info) => {
+    fail(new Error(`WebGPU device lost: ${info.reason || 'unknown'}. ${info.message || ''}`), 'GPU_DEVICE_LOST');
+  }, (error: unknown) => fail(error, 'GPU_DEVICE_LOST'));
+}
+
+function createRunResources(): RunResources {
+  return { cache: new DynamicCache(), inputs: null, output: null, pending: false, abandoned: false };
+}
+
+async function executeModel(candidate: TextGenerationPipeline, options: Parameters<TextGenerationPipeline['model']['generate']>[0], resources: RunResources) {
+  if (runtimeFailure) throw runtimeFailure.error;
+  const watch = deviceWatch;
+  resources.pending = true;
+  const execution = Promise.resolve().then(() => candidate.model.generate(options)).then((output) => {
+    if (output instanceof Tensor) resources.output = output;
+    return output;
+  }).finally(() => { resources.pending = false; });
+  // This is a real device-failure signal, not a speculative inference timeout.
+  // Racing it also lets a lost GPU recover when the native call never settles.
+  if (!watch) return execution;
+  let unsubscribe = () => {};
+  const failed = new Promise<never>((_resolve, reject) => { unsubscribe = watch.subscribe(reject); });
+  try {
+    return await Promise.race([execution, failed]);
+  } finally {
+    // A healthy long-lived device must not retain one pending failure handler
+    // for every completed generation.
+    unsubscribe();
+  }
 }
 
 async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean }> {
@@ -105,36 +291,60 @@ function announceReady() {
 }
 
 async function disposeTensors(tensors: (Tensor | undefined)[]) {
-  const results = await Promise.allSettled(
-    [...new Set(tensors)].filter((tensor): tensor is Tensor => tensor instanceof Tensor)
-      .map((tensor) => Promise.resolve().then(() => tensor.dispose())),
-  );
-  // Releasing an already lost GPU can itself fail. Preserve the primary error.
-  for (const result of results) {
-    if (result.status === 'rejected') console.warn('Falha ao liberar tensor:', result.reason);
+  // Different Transformers wrappers can refer to the same ORT tensor. Release
+  // the actual owner once, and attempt every release even if one fails.
+  const owners = new Map<unknown, Tensor>();
+  for (const tensor of tensors) {
+    if (tensor instanceof Tensor) owners.set(tensor.ort_tensor, tensor);
   }
+  const results = await Promise.allSettled(
+    [...owners.values()].map((tensor) => Promise.resolve().then(() => tensor.dispose())),
+  );
+  return results.flatMap((result) => result.status === 'rejected' ? [errorMessage(result.reason)] : []);
 }
 
-async function warmUp(candidate: TextGenerationPipeline) {
-  const inputs = candidate.tokenizer('Olá');
-  const cache = new DynamicCache();
-  let output: Tensor | null = null;
+async function releaseRunResources(resources: RunResources) {
+  if (resources.pending) {
+    resources.abandoned = true;
+    return [];
+  }
+  const tensors = Object.values(resources.cache);
+  for (const key of Object.keys(resources.cache)) delete resources.cache[key];
+  const inputs = resources.inputs;
+  const errors = await disposeTensors([
+    ...tensors, inputs?.input_ids, inputs?.attention_mask,
+    inputs?.token_type_ids, resources.output ?? undefined,
+  ]);
+  resources.inputs = null;
+  resources.output = null;
+  return errors;
+}
+
+async function warmUp(candidate: TextGenerationPipeline, model: ModelSpec, resources: RunResources) {
+  resources.inputs = candidate.tokenizer('Olá');
   try {
-    const generated = await candidate.model.generate({
-      ...inputs,
+    await executeModel(candidate, {
+      ...resources.inputs,
       max_new_tokens: 1,
       do_sample: false,
       return_dict_in_generate: false,
-      past_key_values: cache,
-    });
-    if (generated instanceof Tensor) output = generated;
+      past_key_values: resources.cache,
+    }, resources);
+  } catch (error) {
+    invalidateRuntime(error, 'MODEL_WARMUP_FAILED', model);
+    throw error;
   } finally {
-    await cache.dispose().catch(() => undefined);
-    await disposeTensors([inputs.input_ids, inputs.attention_mask, inputs.token_type_ids, output ?? undefined]);
+    const cleanupErrors = await releaseRunResources(resources);
+    if (cleanupErrors.length) {
+      const fault = invalidateRuntime(new Error('Não foi possível liberar todos os tensores do aquecimento.'), 'RESOURCE_CLEANUP_FAILED', model);
+      fault.cleanupErrors.push(...cleanupErrors);
+    }
   }
+  if (runtimeFailure) throw runtimeFailure.error;
 }
 
 async function loadModel(modelKey: ModelKey) {
+  if (runtimeFailure) return;
   // Validate against the bundled catalog. Never fetch arbitrary model IDs sent
   // through messages from the UI.
   const model = getModel(modelKey);
@@ -156,6 +366,7 @@ async function loadModel(modelKey: ModelKey) {
   // pipeline may occupy memory and generation must never use the old model
   // while a new selection is loading or fails its capability check.
   const previousGenerator = generator;
+  stopWatchingDevice();
   generator = null;
   loadedModel = null;
   loadingModelKey = modelKey;
@@ -165,7 +376,12 @@ async function loadModel(modelKey: ModelKey) {
     if (disposeTask) await disposeTask;
     if (previousGenerator) {
       phase('initializing', 'Liberando o modelo anterior antes de carregar a nova seleção.');
-      await previousGenerator.dispose();
+      try {
+        await previousGenerator.dispose();
+      } catch (error) {
+        invalidateRuntime(error, 'MODEL_DISPOSE_FAILED', model);
+        throw error;
+      }
     }
     stoppingCriteria.reset();
     phase('checking', 'Verificando acesso à GPU do navegador.');
@@ -178,6 +394,7 @@ async function loadModel(modelKey: ModelKey) {
     }
     const startedAt = performance.now();
     let candidate: TextGenerationPipeline | null = null;
+    const warmResources = createRunResources();
     try {
       phase('download', `Carregando ${model.name} (${model.dtype}). O cache do navegador será usado quando disponível.`);
       candidate = await pipeline('text-generation', model.modelId, {
@@ -190,15 +407,18 @@ async function loadModel(modelKey: ModelKey) {
           }
         },
       });
+      await observeRuntimeDevice(model);
       phase('initializing', 'Inicializando a sessão WebGPU e aquecendo os kernels com um token.');
-      await warmUp(candidate);
+      await warmUp(candidate, model, warmResources);
+      throwIfRuntimeFailed();
       generator = candidate;
       loadedModel = model;
       candidate = null;
       lastLoadMs = performance.now() - startedAt;
       if (deferredAction !== 'dispose') announceReady();
     } catch (error) {
-      if (candidate) await candidate.dispose().catch(() => undefined);
+      invalidateRuntime(error, 'MODEL_LOAD_FAILED', model);
+      await releaseFailedPipeline(candidate, warmResources.pending || warmResources.abandoned);
       throw error;
     }
   })();
@@ -206,11 +426,17 @@ async function loadModel(modelKey: ModelKey) {
   try {
     await loadTask;
   } catch (error) {
-    reportError(error);
+    if (runtimeFailure) reportRecovery();
+    else reportError(error);
   } finally {
     loadTask = null;
     loadingModelKey = null;
-    await applyDeferredAction();
+    if (runtimeFailure) {
+      // Device loss can arrive just after warmup/ready, before this load task
+      // settles. That boundary must still invalidate the candidate and report.
+      await releaseFailedPipeline(null);
+      reportRecovery();
+    } else await applyDeferredAction();
   }
 }
 
@@ -230,6 +456,7 @@ function validateMessages(messages: ChatMessage[]) {
 }
 
 async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
+  if (runtimeFailure) return;
   if (activeRun || loadTask || disposeTask) {
     post({ type: 'error', requestId: command.requestId, message: 'Já existe uma operação em andamento. Aguarde ou pare a geração atual.' });
     return;
@@ -245,13 +472,12 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
     return;
   }
 
-  const run = { requestId: command.requestId, stopRequested: false };
+  const run = { requestId: command.requestId, stopRequested: false, inputTokens: null as number | null, outputTokens: 0 };
   activeRun = run;
   stoppingCriteria.reset();
   const startedAt = performance.now();
-  const cache = new DynamicCache();
-  let inputs: { input_ids: Tensor; attention_mask: Tensor; token_type_ids?: Tensor } | null = null;
-  let output: Tensor | null = null;
+  const resources = createRunResources();
+  let modelExecutionStarted = false;
   let text = '';
   let finalEvent: Extract<WorkerEvent, { type: 'complete' }> | null = null;
   let runError: unknown = null;
@@ -263,7 +489,7 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
     }
 
     phase('tokenizing', 'Aplicando o template da conversa e contando os tokens reais.', run.requestId);
-    inputs = currentGenerator.tokenizer.apply_chat_template(command.messages, {
+    const inputs = currentGenerator.tokenizer.apply_chat_template(command.messages, {
       add_generation_prompt: true,
       tokenize: true,
       return_dict: true,
@@ -274,9 +500,21 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
       // templates simply ignore additional context variables.
       ...{ enable_thinking: currentModel.enableThinking ?? false },
     });
+    resources.inputs = inputs;
     const inputTokens = inputs.input_ids.dims.at(-1) ?? 0;
+    run.inputTokens = inputTokens;
+    if (currentModel.maxInputTokens !== undefined && inputTokens > currentModel.maxInputTokens) {
+      throw new RequestValidationError(
+        `A entrada tem ${inputTokens} tokens. Nesta PoC, ${currentModel.name} aceita até ${currentModel.maxInputTokens} tokens de entrada para reduzir o trabalho inicial da GPU. Inicie uma nova conversa, reduza o texto ou escolha Qwen3. O modelo continua carregado.`,
+        'MODEL_INPUT_LIMIT',
+        { modelKey: currentModel.key, modelId: currentModel.modelId, inputTokens, maxInputTokens: currentModel.maxInputTokens, maxNewTokens, contextLimit: MAX_CONTEXT_TOKENS, policy: 'conservative-full-prefill-logits-guard' },
+      );
+    }
     if (inputTokens + maxNewTokens > MAX_CONTEXT_TOKENS) {
-      throw new Error(`A entrada tem ${inputTokens} tokens e a saída reserva ${maxNewTokens}. O limite desta PoC é ${MAX_CONTEXT_TOKENS} no total. Reduza o texto ou o limite da resposta.`);
+      throw new RequestValidationError(
+        `A entrada tem ${inputTokens} tokens e a saída reserva ${maxNewTokens}. O limite desta PoC é ${MAX_CONTEXT_TOKENS} no total. Reduza o texto ou o limite da resposta.`,
+        'CONTEXT_LIMIT', { modelKey: currentModel.key, inputTokens, maxNewTokens, contextLimit: MAX_CONTEXT_TOKENS },
+      );
     }
 
     const metrics = new GenerationMetricsTracker(startedAt, inputTokens);
@@ -299,6 +537,7 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
         // tokens and special tokens can produce no visible text at all.
         for (const id of tokenIds) {
           const progress = metrics.recordToken(at);
+          run.outputTokens = progress.generatedTokens;
           post({
             type: 'token',
             requestId: run.requestId,
@@ -313,30 +552,38 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
     });
 
     phase('prefill', `Processando ${inputTokens} tokens de entrada antes do primeiro token de saída.`, run.requestId);
-    const generated = await currentGenerator.model.generate({
+    modelExecutionStarted = true;
+    await executeModel(currentGenerator, {
       ...inputs,
       max_new_tokens: maxNewTokens,
       do_sample: false,
       return_dict_in_generate: false,
       streamer,
       stopping_criteria: stoppingCriteria,
-      past_key_values: cache,
-    });
-    if (generated instanceof Tensor) output = generated;
+      past_key_values: resources.cache,
+    }, resources);
     const result = metrics.finish(performance.now());
     finalEvent = { type: 'complete', requestId: run.requestId, text, metrics: result, stopped: run.stopRequested };
   } catch (error) {
     runError = error;
+    // Transformers.js 4.3.2 chains web inference promises without recovering a
+    // rejected chain. A fresh pipeline in the same Worker cannot repair it.
+    // Validation errors before model.generate do not poison that runtime.
+    if (modelExecutionStarted) invalidateRuntime(error, 'MODEL_EXECUTION_FAILED', currentModel);
   } finally {
     // Cache belongs only to this run. The next run re-tokenizes its supplied
     // messages, so token counts and the displayed history always agree.
-    await cache.dispose().catch(() => undefined);
-    if (inputs) await disposeTensors([inputs.input_ids, inputs.attention_mask, inputs.token_type_ids]);
-    await disposeTensors([output ?? undefined]);
+    const cleanupErrors = await releaseRunResources(resources);
+    if (cleanupErrors.length) {
+      const fault = invalidateRuntime(new Error('Não foi possível liberar todos os tensores da execução.'), 'RESOURCE_CLEANUP_FAILED', currentModel);
+      fault.cleanupErrors.push(...cleanupErrors);
+    }
+    if (runtimeFailure) await releaseFailedPipeline(currentGenerator, resources.pending || resources.abandoned);
     activeRun = null;
     // A completed event is permission for the UI/benchmark runner to submit
     // another run, so emit it only after GPU cleanup and unlocking the Worker.
-    if (runError !== null) reportError(runError, run.requestId);
+    if (runtimeFailure) reportRecovery(run.requestId);
+    else if (runError !== null) reportError(runError, run.requestId, { modelKey: currentModel.key, inputTokens: run.inputTokens ?? undefined });
     else if (finalEvent) {
       phase(finalEvent.stopped ? 'stopped' : 'complete',
         finalEvent.stopped ? 'Geração interrompida. O texto já gerado foi preservado.' : 'Geração local concluída.',
@@ -354,25 +601,32 @@ function stopGeneration() {
 }
 
 async function disposeModel() {
+  if (runtimeFailure) return;
   if (disposeTask) return disposeTask;
   const currentGenerator = generator;
+  const currentModel = loadedModel;
+  // Intentional release may destroy ORT's GPUDevice. It is not device loss
+  // that should trigger recovery or cancel the next selected model's load.
+  stopWatchingDevice();
   generator = null;
   loadedModel = null;
   disposeTask = (async () => {
     if (currentGenerator) await currentGenerator.dispose();
     lastLoadMs = 0;
-    phase('idle', 'Modelo liberado da memória. Os arquivos baixados continuam no cache do navegador.');
+    phase('idle', 'Modelo liberado da memória. O navegador pode reutilizar os arquivos em cache.');
   })();
   try {
     await disposeTask;
   } catch (error) {
-    reportError(error);
+    invalidateRuntime(error, 'MODEL_DISPOSE_FAILED', currentModel);
+    reportRecovery();
   } finally {
     disposeTask = null;
   }
 }
 
 async function applyDeferredAction() {
+  if (runtimeFailure) return;
   if (activeRun || loadTask || disposeTask || !deferredAction) return;
   const action = deferredAction;
   deferredAction = null;
@@ -382,6 +636,7 @@ async function applyDeferredAction() {
 }
 
 scope.addEventListener('message', ({ data }) => {
+  if (runtimeFailure) return;
   switch (data.type) {
     case 'check':
       if (!activeRun && !loadTask && !disposeTask) phase('checking', 'Verificando WebGPU.');

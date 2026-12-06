@@ -19,6 +19,7 @@ export type ModelSpec = {
   license: string;
   requiresShaderF16: boolean;
   enableThinking?: boolean;
+  maxInputTokens?: number;
 };
 
 /**
@@ -91,6 +92,9 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(qwen25Id, qwen25Revision, 'model_q4f16.onnx'),
     license: 'Apache-2.0 (modelo base)',
     requiresShaderF16: true,
+    // This graph returns FP32 logits for every prompt position. Limit prefill
+    // conservatively until GPU validation, without silently truncating input.
+    maxInputTokens: 512,
   },
   {
     key: 'qwen3-0.6b',

@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#ffffff" />
+    <script>
+      try {
+        const theme = localStorage.getItem('keycore-ia-lab-theme') === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#0b1220' : '#ffffff';
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+      }
+    </script>
     <meta name="description" content="Laboratório da KeyCore para experimentar modelos de IA local e acompanhar o processo de geração, passo a passo, no navegador." />
     <title>KeyCore IA Lab | IA local, passo a passo</title>
   </head>

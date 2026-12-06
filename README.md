@@ -6,7 +6,7 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-Versão experimental 0.2.0. O GitHub Pages está habilitado, e a publicação do catálogo foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
+Versão experimental 0.3.0. O GitHub Pages está habilitado, e a publicação do catálogo foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
 
 **[Abrir demonstração](https://rogerin.github.io/keycore-1bit-lab/)** · [Ver publicações e testes](https://github.com/rogerin/keycore-1bit-lab/actions) · [Registro de validação](./docs/VALIDACAO.md)
 
@@ -14,7 +14,8 @@ O navegador usado para a conferência estava sem WebGL e sem adaptador WebGPU. N
 
 ## O que está implementado
 
-- Interface clara com logotipo oficial, Inter e cores extraídas do site da KeyCore.
+- Temas claro e escuro, preferência persistida e logotipos oficiais da KeyCore.
+- Validação antes da execução, diagnóstico exportável e recuperação limitada do motor após falha de GPU.
 - Catálogo com Bonsai 1.7B, Qwen3 0.6B e Qwen2.5 0.5B Instruct, com revisões fixas.
 - Botão **Baixar e carregar** em cada opção, progresso real e cache próprio.
 - Um modelo ativo por vez, com liberação da memória e limpeza da conversa ao trocar.
@@ -33,7 +34,7 @@ O gráfico representa conceitualmente texto, tokens, contexto, pesos compactos, 
 
 ## Identidade visual
 
-A interface usa a marca oficial e referências de [keycore.com.br](https://keycore.com.br/): base clara, Inter, botões navy e acentos magenta e ciano. O chat, o catálogo e o pipeline compartilham os mesmos componentes e critérios de legibilidade. A origem do logotipo e os tokens observados estão em [docs/DESIGN.md](./docs/DESIGN.md).
+A interface usa a marca oficial e referências de [keycore.com.br](https://keycore.com.br/): Inter, navy e acentos magenta e ciano. O seletor no cabeçalho alterna entre claro e escuro e salva a preferência no navegador; cada tema usa a variante oficial correspondente do logotipo. O chat, o catálogo e o pipeline compartilham os mesmos componentes e critérios de legibilidade. A origem do logotipo e os tokens observados estão em [docs/DESIGN.md](./docs/DESIGN.md).
 
 ## Escolher, baixar e carregar
 
@@ -53,6 +54,18 @@ Não é necessário baixar arquivos nem configurar caminhos manualmente. O cache
 Os valores arredondados incluem os arquivos do modelo na variante escolhida, tokenizador e configurações. Não incluem o aplicativo nem seu runtime e não representam RAM/VRAM. Os três modelos são candidatos de avaliação; não há um vencedor de qualidade declarado. As opções Qwen exigem o recurso `shader-f16` da GPU. O catálogo permanece consultável quando o navegador não permite inferência.
 
 O link **Ver arquivos do modelo** abre a origem para download manual. Modelos com dados externos precisam do grafo ONNX e dos arquivos de dados correspondentes, além do tokenizador e das configurações. Um arquivo `.onnx` isolado pode não ser suficiente. Veja [modelos e fontes](./docs/MODELOS.md).
+
+## Validação, diagnóstico e recuperação
+
+Antes de enviar o trabalho à GPU, a aplicação verifica o estado do motor, a correspondência do modelo e os limites reais de tokens. A conversão Qwen2.5 MHA tem uma proteção específica de **512 tokens de entrada**, incluindo instruções e histórico. Os demais modelos seguem o orçamento geral de 2.048 tokens, contando entrada e saída. Entradas acima do limite são recusadas com orientação, sem truncamento silencioso e sem invalidar um modelo saudável.
+
+Se a execução ou o dispositivo GPU falhar, o aplicativo invalida a sessão, registra o diagnóstico e recria o Worker. Há uma tentativa automática de recarregar o mesmo modelo usando o cache quando disponível. A geração que falhou não é repetida automaticamente. Se a recuperação também falhar, o ciclo para e oferece **Recarregar modelo**; a página e os controles continuam acessíveis.
+
+A conversa, a seleção e os resultados permanecem durante a recuperação. A mensagem interrompida volta ao campo de entrada quando ele está vazio. Uma troca normal de modelo continua iniciando uma nova conversa.
+
+**Exportar diagnóstico** salva um JSON local com eventos, erros, modelo, runtime e compatibilidade. Essa exportação não inclui os prompts nem as respostas. A exportação de resultados continua sendo separada e inclui o conteúdo das execuções por ação do usuário. Nenhum log é enviado a um servidor.
+
+Veja [RECUPERACAO.md](./docs/RECUPERACAO.md) para os fatos confirmados, a hipótese de carga excessiva, a guarda do Qwen2.5 e as limitações de validação. Recuperar o aplicativo não garante que todo modelo e todo tamanho de entrada funcionarão em qualquer GPU.
 
 ## Executar localmente
 
@@ -83,6 +96,7 @@ O projeto utiliza o runtime de navegador. `--ignore-scripts` evita o download de
 | ONNX Runtime Web resolvido | `1.31.0-dev.20260914-8d85527a0` |
 | Representação | `q1` para Bonsai; `q4f16` para Qwen |
 | Contexto da PoC | 2.048 tokens, incluindo entrada e orçamento da saída |
+| Guarda do Qwen2.5 MHA | Até 512 tokens de entrada, incluindo instruções e histórico |
 | Saída | 256 tokens por padrão; opções de 128, 256 ou 512 |
 | Amostragem | Determinística, `do_sample: false` |
 | Qwen3 | `enable_thinking: false`, para priorizar a resposta dentro do limite curto da PoC |

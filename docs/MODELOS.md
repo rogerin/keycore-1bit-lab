@@ -2,6 +2,8 @@
 
 Consulta das fontes: 6 de dezembro de 2026. Configuração executável: `src/lib/models.ts`.
 
+A versão 0.3 acrescenta uma guarda específica de entrada para Qwen2.5 MHA e diagnóstico de falhas do motor. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
+
 O catálogo reúne três opções de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
 
 As opções foram selecionadas por formato, configuração e documentação disponíveis. **Não há vencedor medido, resultado de qualidade em português ou benchmark de GPU obtido para este catálogo.** A compatibilidade final depende da combinação de modelo, runtime, navegador e dispositivo.
@@ -103,3 +105,41 @@ O [blog oficial Qwen3](https://qwenlm.github.io/blog/qwen3/) inclui português e
 O botão principal da aplicação carrega o pacote pelo runtime e utiliza o cache do navegador quando disponível. Os links diretos de ONNX são referências técnicas, não pacotes completos de instalação. Isso é especialmente relevante para Bonsai e Qwen3 OPT, cujos grafos dependem dos arquivos `.onnx_data` correspondentes.
 
 Download, cache e inferência devem ser apresentados como estados diferentes. A estimativa de MB não informa a memória total necessária. Troca de modelo, erro de carregamento, inicialização e execução devem ser validados em um navegador com GPU antes de declarar compatibilidade real para cada opção.
+
+## Entrada, prefill e proteção de alocação na versão 0.3
+
+Prefill é a etapa que processa o prompt antes do primeiro token gerado. Os três grafos fixados têm contratos diferentes para essa etapa. A inspeção abaixo foi feita nos arquivos ONNX vinculados nas seções de cada modelo, nas mesmas revisões do catálogo.
+
+| Modelo | Entrada `num_logits_to_keep` | Saída de logits | Cache K/V |
+|---|---|---|---|
+| Bonsai 1.7B `q1` | INT64 escalar | FLOAT, `[batch, num_logits_to_keep, 151669]` | 28 camadas, FLOAT, `[batch, 8, tokens, 128]` |
+| Qwen2.5 0.5B MHA `q4f16` | Não existe no grafo | FLOAT, `[batch, sequence_length, 151936]` | 24 camadas, FLOAT16, `[batch, 2, tokens, 64]` |
+| Qwen3 0.6B OPT `q4f16` | INT64 escalar | FLOAT16, `[batch, num_logits_to_keep, 151936]` | 28 camadas, FLOAT16, `[batch, 8, tokens, 128]` |
+
+No [código publicado do Transformers.js 4.3.2](https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/src/models/modeling_utils.js), `generate()` define `num_logits_to_keep = 1` quando a sessão declara essa entrada. Assim, Bonsai e Qwen3 podem produzir apenas os logits da última posição na geração normal. O grafo Qwen2.5 MHA produz logits para todas as posições do prefill. Passar uma opção JavaScript não acrescenta uma entrada inexistente ao grafo.
+
+Para Qwen2.5 MHA, batch 1 e logits FLOAT de 4 bytes, o tamanho de um tensor de saída é calculado por:
+
+```text
+bytes de logits = tokens de entrada × 151.936 × 4
+```
+
+| Tokens de entrada | Bytes de um tensor de logits | MB decimais aproximados |
+|---:|---:|---:|
+| 256 | 155.582.464 | 156 MB |
+| 512 | 311.164.928 | 311 MB |
+| 1.536 | 933.494.784 | 933 MB |
+
+**Esses valores são cálculos do formato declarado, não medições de RAM ou VRAM.** Excluem pesos, cache K/V, intermediários, runtime e eventuais cópias entre GPU e CPU. O rótulo `q4f16` dos pesos não torna esse tensor de logits FP16. Da mesma forma, os pesos binários do Bonsai não tornam seu cache K/V binário.
+
+O catálogo define `maxInputTokens: 512` somente para Qwen2.5 MHA. O Worker aplica essa guarda depois de renderizar o template e contar os tokens reais, antes de executar o modelo. A contagem inclui a instrução de sistema, o histórico, a mensagem atual e os tokens do template. Uma entrada maior é rejeitada com `MODEL_INPUT_LIMIT`, sem truncamento silencioso e sem invalidar o modelo já carregado. O usuário pode reduzir o texto, iniciar outra conversa ou selecionar outro modelo.
+
+**512 é uma escolha conservadora da PoC para reduzir a alocação de logits no prefill. Não é um limite de memória segura medido, nem o limite de contexto da arquitetura.** A execução ainda depende dos recursos do navegador e do dispositivo. Todos os modelos continuam sujeitos ao limite geral da PoC de 2.048 tokens, calculado como entrada mais reserva máxima de saída. Bonsai e Qwen3 não recebem uma guarda adicional de entrada específica no catálogo.
+
+A assinatura de Qwen2.5 foi confirmada sem baixar o arquivo completo: leitura HTTP 206 dos metadados ONNX no intervalo `478230000-478248999` do grafo fixado. Foram identificadas 51 entradas, incluindo `position_ids` e 48 tensores K/V, e 49 saídas. Bonsai e Qwen3 foram inspecionados por seus grafos pequenos, que utilizam dados externos.
+
+## Prefill em blocos e limites da mitigação
+
+O [issue oficial Transformers.js #1836](https://github.com/huggingface/transformers.js/issues/1836) propõe uma API de prefill em blocos e descreve um workaround com chamadas manuais a `forward()` e cache. A versão 4.3.2 instalada não oferece essa opção pública em `generate()`. A versão 0.3 da PoC mantém a geração normal e não implementa esse workaround.
+
+Uma adaptação futura precisará validar máscaras, posições, transferência e descarte do cache em cada modelo. A guarda de entrada atual reduz um custo conhecido do grafo Qwen2.5, mas não demonstra a causa de toda falha WebGPU nem substitui a reprodução no dispositivo afetado. O [PR oficial #1681](https://github.com/huggingface/transformers.js/pull/1681) e o código publicado ajudam a distinguir a seleção de logits já presente no runtime de uma alteração necessária no próprio grafo.

@@ -1,6 +1,20 @@
 # Registro de validação
 
-Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 e 0.2.0.
+Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0, 0.2.0 e 0.3.0.
+
+## Versão 0.3.0: temas, validação e recuperação
+
+Implementados seletor Claro/Escuro com preferência persistida, variantes oficiais do logotipo, adaptação da cena sem recriar o renderer, validador de entrada e recuperação limitada após falha do backend. O diagnóstico técnico é exportado separadamente dos resultados, sem campos de prompts ou respostas.
+
+- `npm test`: 20 testes passaram, 0 falharam.
+- TypeScript e build de produção concluídos.
+- Nove testes novos executam o código real do Worker transpilado, com as fronteiras nativas simuladas: três gerações seguidas; rejeição de OrtRun; falha de descarte de um tensor; limite global; limite específico do Qwen2.5; perda de dispositivo com chamada pendente; erro no aquecimento; descarte intencional; perda do dispositivo na transição para pronto.
+- Os testes conferem a liberação antes de anunciar conclusão, a recusa de reaproveitar um Worker inválido e a ausência de respostas atrasadas após erro terminal.
+- A guarda Qwen2.5 recusa 513 tokens e aceita a fronteira de 512 no harness, sem truncar e sem invalidar um modelo saudável.
+- A revisão da integração confirmou orçamento de uma recarga automática, preservação do histórico e resultados, descarte de mensagens de Worker antigo e cancelamento por troca de seleção.
+- O problema concreto da cadeia de promises rejeitada foi confirmado no código do Transformers.js4.3.2. A recuperação usa uma nova instância de Worker.
+
+Esses testes validam o comportamento do aplicativo diante de falhas simuladas. Eles não reproduzem o driver nem comprovam a correção da causa original do erro GPU relatado. A causa da primeira falha permanece sem confirmação no aparelho do usuário. A publicação e a verificação visual desta versão serão registradas após sua conclusão.
 
 ## Redesign com a identidade KeyCore
 
@@ -10,7 +24,7 @@ Esta etapa é uma atualização de apresentação sobre a versão 0.2.0. O Worke
 
 Na página pública, foram observados o logotipo carregado em 144 × 45,56 pixels, fundo branco, família Inter e CTA navy. A largura do documento e a largura útil do viewport eram iguais, 1348 pixels. A seleção de Qwen3 atualizou modelo e rótulo de 4 bits; seleção direta da etapa 4, avanço para a 5, detalhes de tokens, modo ao vivo e exemplos de classificação e extração funcionaram. O desligamento da cena também foi observado.
 
-A inspeção identificou setas de links externos sem glifo disponível nessa fonte e a rolagem automática inicial do chat. Os ícones foram substituídos por SVG, e a rolagem passou a exigir mensagens. Essas correções finais ainda aguardam a publicação e a conferência registradas abaixo.
+A inspeção identificou setas de links externos sem glifo disponível nessa fonte e a rolagem automática inicial do chat. Os ícones foram substituídos por SVG, e a rolagem passou a exigir mensagens. Essas correções foram publicadas no commit `9849dea124d30e9a74bef1be8667a2c7ad5e45fb`, com build e deploy aprovados no [workflow 47637318899](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47637318899). A versão 0.3 preserva esses ajustes.
 
 O navegador permaneceu sem WebGL e WebGPU. A conferência foi do layout e do mapa alternativo 2D; ela não comprova renderização 3D nem inferência. As larguras de 320, 375 e 768 pixels foram revisadas no CSS, sem medição visual nesses tamanhos.
 

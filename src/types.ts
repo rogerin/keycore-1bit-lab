@@ -26,7 +26,7 @@ export type WorkerEvent =
   | { type: 'token'; requestId: string; tokenId: number; generatedTokens: number; ttftMs: number; decodeTps: number | null; elapsedMs: number }
   | { type: 'text'; requestId: string; textDelta: string }
   | { type: 'complete'; requestId: string; text: string; metrics: Metrics; stopped: boolean }
-  | { type: 'error'; message: string; requestId?: string };
+  | { type: 'error'; message: string; requestId?: string; code?: string; detail?: string; phase?: Phase; modelKey?: ModelKey; inputTokens?: number; recovery?: 'reload-worker' };
 export type RunResult = {
   id: string;
   mode: TaskMode;
@@ -36,7 +36,7 @@ export type RunResult = {
   stopped: boolean;
   model: { key: ModelKey; id: string; revision: string; runtimeVersion: string; dtype: ModelSpec['dtype'] };
   messages: ChatMessage[];
-  generation: { maxNewTokens: number; doSample: false; contextLimit: number; enableThinking?: boolean };
+  generation: { maxNewTokens: number; doSample: false; contextLimit: number; maxInputTokens?: number; enableThinking?: boolean };
   visualizationEnabled: boolean;
   caseId: string | null;
 };

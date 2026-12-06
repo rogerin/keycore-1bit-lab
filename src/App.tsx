@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PipelineScene from './components/PipelineScene';
 import { tasks, benchmarkCases, evaluateOutput } from './lib/tasks';
 import { DEFAULT_MODEL_KEY, getModel, MODELS, type ModelKey, type ModelSpec } from './lib/models';
@@ -21,11 +21,26 @@ const phaseLabels: Record<Phase, string> = {
 const metadataFor = (spec: ModelSpec): RunResult['model'] => ({ key: spec.key, id: spec.modelId, revision: spec.revision, runtimeVersion: '4.3.2', dtype: spec.dtype });
 const initialModel = metadataFor(getModel(DEFAULT_MODEL_KEY));
 const exampleFragments = ['Explique', ' como', ' funciona', ' uma', ' IA', ' local', '.'];
-type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; pending?: boolean };
-type LogItem = { id: number; time: string; text: string };
+type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; pending?: boolean; failed?: boolean };
+type LogLevel = 'info' | 'warning' | 'error';
+type LogItem = { id: number; time: string; text: string; level: LogLevel };
+type DiagnosticEvent = { at: string; level: LogLevel; message: string; modelKey: ModelKey; workerEpoch: number; code?: string; detail?: string; phase?: Phase; inputTokens?: number };
+type DiagnosticMetadata = Partial<Pick<DiagnosticEvent, 'level' | 'code' | 'detail' | 'phase' | 'modelKey' | 'inputTokens'>>;
+type RecoveryPlan = { modelKey: ModelKey; origin: 'automatic' | 'manual'; stage: 'checking' | 'loading' };
 type ActiveRun = Pick<RunResult, 'id' | 'input' | 'mode' | 'model' | 'messages' | 'generation' | 'visualizationEnabled' | 'caseId'>;
+type Theme = 'light' | 'dark';
+const THEME_STORAGE_KEY = 'keycore-ia-lab-theme';
+const APP_VERSION = '0.3.0';
 
-function Icon({ name, size = 18 }: { name: 'arrow' | 'external' | 'play' | 'pause' | 'next' | 'download' | 'reset' | 'github' | 'bolt' | 'stop' | 'check' | 'layers'; size?: number }) {
+function savedTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function Icon({ name, size = 18 }: { name: 'arrow' | 'external' | 'play' | 'pause' | 'next' | 'download' | 'reset' | 'github' | 'bolt' | 'stop' | 'check' | 'layers' | 'sun' | 'moon'; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
     external: <path d="M6 18 18 6M6 6h12v12" />,
@@ -39,6 +54,8 @@ function Icon({ name, size = 18 }: { name: 'arrow' | 'external' | 'play' | 'paus
     stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
     check: <path d="m5 12 4 4L19 6" />,
     layers: <><path d="m12 3 10 5-10 5L2 8Z M2 12l10 5 10-5M2 16l10 5 10-5" /></>,
+    sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
+    moon: <path d="M20.9 13.2A9 9 0 0 1 10.8 3.1 9 9 0 1 0 20.9 13.2Z" />,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
@@ -52,6 +69,10 @@ function exportJson(name: string, value: unknown) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  const [workerEpoch, setWorkerEpoch] = useState(0);
+  const [recoveryNeeded, setRecoveryNeeded] = useState(false);
+  const [recoveryStage, setRecoveryStage] = useState<'idle' | 'checking' | 'loading' | 'manual'>('idle');
   const [phase, setPhase] = useState<Phase>('idle');
   const [capability, setCapability] = useState<Extract<WorkerEvent, { type: 'capability' }> | null>(null);
   const [selectedKey, setSelectedKey] = useState<ModelKey>(DEFAULT_MODEL_KEY);
@@ -61,6 +82,7 @@ export default function App() {
   const [progress, setProgress] = useState({ loaded: 0, total: 0, file: '' });
   const [loadMs, setLoadMs] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [errorDetail, setErrorDetail] = useState<{ code?: string; detail?: string } | null>(null);
   const [fatalError, setFatalError] = useState(false);
   const [model, setModel] = useState(initialModel);
   const [mode, setMode] = useState<TaskMode>('chat');
@@ -80,7 +102,13 @@ export default function App() {
   const [showDetails, setShowDetails] = useState(false);
   const workerRef = useRef<Worker | null>(null);
   const activeRef = useRef<ActiveRun | null>(null);
-  const failuresRef = useRef<Array<ActiveRun & { message: string; at: string }>>([]);
+  const failuresRef = useRef<Array<ActiveRun & { message: string; at: string; code?: string; detail?: string; phase?: Phase; inputTokens?: number }>>([]);
+  const diagnosticEventsRef = useRef<DiagnosticEvent[]>([]);
+  const diagnosticErrorsRef = useRef<Array<DiagnosticEvent & { model: RunResult['model'] }>>([]);
+  const workerGenerationRef = useRef(0);
+  const recoveryPlanRef = useRef<RecoveryPlan | null>(null);
+  const automaticRecoveryUsedRef = useRef(false);
+  const phaseRef = useRef<Phase>('idle');
   const attemptsRef = useRef(0);
   const modelRef = useRef(initialModel);
   const selectedKeyRef = useRef<ModelKey>(DEFAULT_MODEL_KEY);
@@ -92,23 +120,41 @@ export default function App() {
   const logId = useRef(0);
   const reducedMotion = useRef(typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-  const addLog = useCallback((text: string) => {
-    const item = { id: ++logId.current, time: new Date().toLocaleTimeString('pt-BR'), text };
+  const addLog = useCallback((text: string, metadata: DiagnosticMetadata = {}) => {
+    const now = new Date();
+    const level = metadata.level ?? 'info';
+    const item = { id: ++logId.current, time: now.toLocaleTimeString('pt-BR'), text, level };
     setLogs(previous => [item, ...previous].slice(0, 30));
+    const spec = MODELS.find(item => item.key === metadata.modelKey) ?? MODELS.find(item => item.key === selectedKeyRef.current) ?? MODELS[0];
+    const event: DiagnosticEvent = { ...metadata, at: now.toISOString(), level, message: text, modelKey: spec.key, workerEpoch: workerGenerationRef.current, phase: metadata.phase ?? phaseRef.current };
+    diagnosticEventsRef.current = [...diagnosticEventsRef.current, event].slice(-250);
+    if (level === 'error') diagnosticErrorsRef.current = [...diagnosticErrorsRef.current, { ...event, model: metadataFor(spec) }].slice(-50);
   }, []);
   const send = useCallback((command: WorkerCommand) => workerRef.current?.postMessage(command), []);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b1220' : '#ffffff');
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Theme selection still works for this session when browser storage is blocked.
+    }
+  }, [theme]);
 
   useEffect(() => {
     const worker = new Worker(new URL('./worker/inference.worker.ts', import.meta.url), { type: 'module' });
     workerRef.current = worker;
     worker.onmessage = ({ data: event }: MessageEvent<WorkerEvent>) => {
+      if (workerRef.current !== worker) return;
       if ('requestId' in event && event.requestId && event.requestId !== activeRef.current?.id) return;
       switch (event.type) {
         case 'capability':
           setCapability(event);
-          addLog(event.supported ? 'Adaptador WebGPU disponível. O modelo ainda precisa ser carregado.' : event.reason || 'WebGPU indisponível neste navegador.');
+          addLog(event.supported ? `Validador: WebGPU disponível; FP16 ${event.shaderF16 ? 'disponível' : 'indisponível'}.` : event.reason || 'Validador: WebGPU indisponível neste navegador.', { level: event.supported ? 'info' : 'warning', code: event.supported ? 'GPU_CAPABILITY_OK' : 'GPU_UNAVAILABLE' });
           break;
         case 'phase':
+          phaseRef.current = event.phase;
           setPhase(event.phase);
           addLog(event.detail || phaseLabels[event.phase]);
           break;
@@ -116,12 +162,20 @@ export default function App() {
           setProgress({ loaded: event.loaded, total: event.total, file: event.file || '' });
           break;
         case 'ready': {
-          if (event.modelKey !== selectedKeyRef.current || event.modelKey !== loadingKeyRef.current) break;
+          if (event.modelKey !== selectedKeyRef.current || event.modelKey !== loadingKeyRef.current) {
+            addLog('Validador: um evento de modelo pronto foi descartado porque não corresponde à carga solicitada.', { level: 'warning', code: 'STALE_READY_EVENT', modelKey: event.modelKey });
+            break;
+          }
+          const recovered = recoveryPlanRef.current?.modelKey === event.modelKey;
+          phaseRef.current = 'ready';
           const info: RunResult['model'] = { key: event.modelKey, id: event.modelId, revision: event.revision, runtimeVersion: event.runtimeVersion, dtype: event.dtype };
           modelRef.current = info; loadedKeyRef.current = event.modelKey; loadingKeyRef.current = null;
           setModel(info); setLoadedKey(event.modelKey); setLoading(false); setPhase('ready'); setLoadMs(event.loadMs);
+          recoveryPlanRef.current = null;
+          setRecoveryNeeded(false); setRecoveryStage('idle'); setError(''); setErrorDetail(null);
           modelLoadsRef.current.push({ model: info, loadMs: event.loadMs, loadedAt: new Date().toISOString() });
-          addLog(`${getModel(event.modelKey).name} carregado. A próxima mensagem será processada neste aparelho.`);
+          addLog(`Validador: ${getModel(event.modelKey).name} pronto na variante ${event.dtype}.`, { code: 'MODEL_READY' });
+          if (recovered) addLog('Recuperação concluída. A conversa foi preservada; a próxima geração aguarda seu envio.', { code: 'RECOVERY_SUCCEEDED' });
           break;
         }
         case 'token':
@@ -140,32 +194,59 @@ export default function App() {
           setSelectedRunId(event.requestId);
           if (active.mode === 'chat' && event.text) historyRef.current.push({ role: 'user', content: active.input }, { role: 'assistant', content: event.text });
           setBusy(false); setPhase(event.stopped ? 'stopped' : 'complete');
+          if (!event.stopped) automaticRecoveryUsedRef.current = false;
           addLog(`${event.stopped ? 'Interrompido' : 'Concluído'}: ${event.metrics.outputTokens} tokens gerados em ${number(event.metrics.totalMs / 1000)} s.`);
           activeRef.current = null;
           break;
         }
-        case 'error':
+        case 'error': {
+          const failedRun = activeRef.current;
+          const attemptedRecovery = recoveryPlanRef.current;
           loadingKeyRef.current = null;
           setError(event.message); setLoading(false); setBusy(false); setPhase('error');
+          setErrorDetail({ code: event.code, detail: event.detail });
           setSelectedRunId(null); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
-          if (activeRef.current) failuresRef.current.push({ ...activeRef.current, message: event.message, at: new Date().toISOString() });
-          setChat(previous => previous.map(item => item.pending ? { ...item, pending: false, content: item.content || 'A geração não foi concluída. Veja o aviso acima.' } : item));
-          addLog(event.message); activeRef.current = null;
+          if (failedRun) {
+            failuresRef.current.push({ ...failedRun, message: event.message, at: new Date().toISOString(), code: event.code, detail: event.detail, phase: event.phase, inputTokens: event.inputTokens });
+            setInput(previous => previous || failedRun.input);
+          }
+          setChat(previous => previous.map(item => item.pending ? { ...item, pending: false, failed: true, content: item.content || 'A geração não foi concluída. Veja o diagnóstico nos eventos.' } : item));
+          addLog(event.message, { level: 'error', code: event.code ?? 'RUNTIME_ERROR', detail: event.detail, phase: event.phase, modelKey: event.modelKey, inputTokens: event.inputTokens });
+          activeRef.current = null;
+          if (event.recovery === 'reload-worker') {
+            if (!automaticRecoveryUsedRef.current) beginRecovery('automatic', selectedKeyRef.current);
+            else {
+              retireWorker(); recoveryPlanRef.current = null;
+              setRecoveryNeeded(true); setRecoveryStage('manual');
+              addLog('A tentativa automática foi interrompida após a nova falha. Use Recarregar modelo para tentar manualmente.', { level: 'warning', code: 'RECOVERY_BUDGET_EXHAUSTED' });
+            }
+          } else if (attemptedRecovery) {
+            recoveryPlanRef.current = null; setRecoveryNeeded(true); setRecoveryStage('manual');
+            addLog('O recarregamento não foi concluído. A recuperação automática parou e a tentativa manual continua disponível.', { level: 'warning', code: 'RECOVERY_LOAD_FAILED' });
+          }
           break;
+        }
       }
     };
     worker.onerror = () => {
+      if (workerRef.current !== worker) return;
       setError('Não foi possível iniciar o motor de IA. Recarregue a página e confira a conexão com os arquivos do aplicativo.');
+      setErrorDetail({ code: 'WORKER_FATAL' });
       loadingKeyRef.current = null; loadedKeyRef.current = null;
       setLoading(false); setBusy(false); setLoadedKey(null); setFatalError(true); setPhase('error'); setSelectedRunId(null);
+      recoveryPlanRef.current = null; setRecoveryStage('manual');
       setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
-      setChat(previous => previous.map(item => item.pending ? { ...item, pending: false, content: item.content || 'O motor foi interrompido. Recarregue a página para tentar novamente.' } : item));
+      setChat(previous => previous.map(item => item.pending ? { ...item, pending: false, failed: true, content: item.content || 'O motor foi interrompido. Recarregue a página para tentar novamente.' } : item));
       if (activeRef.current) failuresRef.current.push({ ...activeRef.current, message: 'Falha fatal do Worker', at: new Date().toISOString() });
+      addLog('O Worker foi interrompido. Recarregue a aplicação para reiniciar o motor.', { level: 'error', code: 'WORKER_FATAL' });
       activeRef.current = null; worker.terminate(); workerRef.current = null;
     };
     worker.postMessage({ type: 'check' } satisfies WorkerCommand);
-    return () => { worker.terminate(); workerRef.current = null; };
-  }, [addLog]);
+    return () => {
+      worker.onmessage = null; worker.onerror = null; worker.terminate();
+      if (workerRef.current === worker) workerRef.current = null;
+    };
+  }, [addLog, workerEpoch]);
 
   useEffect(() => {
     if (!playing || !didactic) return;
@@ -194,10 +275,35 @@ export default function App() {
 
   function unavailableReason(spec: ModelSpec) {
     if (fatalError) return 'Recarregue a aplicação para reiniciar o motor.';
+    if (recoveryStage === 'manual' && workerRef.current === null) return 'O motor está parado. Use Recarregar modelo para tentar novamente.';
     if (capability === null) return 'Verificando compatibilidade com a GPU…';
     if (!capability.supported) return 'Execução indisponível: este navegador não disponibilizou WebGPU.';
     if (spec.requiresShaderF16 && !capability.shaderF16) return 'Este modelo requer shader-f16, indisponível nesta GPU.';
     return '';
+  }
+  function retireWorker() {
+    const worker = workerRef.current;
+    if (worker) { worker.onmessage = null; worker.onerror = null; worker.terminate(); }
+    workerRef.current = null; loadedKeyRef.current = null; loadingKeyRef.current = null;
+    setLoadedKey(null); setLoading(false); setLoadMs(null); setTokens([]); setCapability(null);
+    setProgress({ loaded: 0, total: 0, file: '' });
+  }
+  function beginRecovery(origin: RecoveryPlan['origin'], modelKey: ModelKey) {
+    retireWorker();
+    automaticRecoveryUsedRef.current = origin === 'automatic';
+    recoveryPlanRef.current = { modelKey, origin, stage: 'checking' };
+    setRecoveryNeeded(true); setRecoveryStage('checking'); setPhase('checking');
+    phaseRef.current = 'checking';
+    workerGenerationRef.current += 1;
+    setWorkerEpoch(workerGenerationRef.current);
+    addLog(origin === 'automatic'
+      ? `Recuperação automática 1 de 1: reiniciando o motor para ${getModel(modelKey).name}. A geração não será repetida.`
+      : `Recuperação manual solicitada para ${getModel(modelKey).name}. Verificando o novo motor.`,
+    { code: origin === 'automatic' ? 'RECOVERY_STARTED' : 'MANUAL_RECOVERY_STARTED', modelKey });
+  }
+  function recoverManually() {
+    if (activeRef.current || loadingKeyRef.current || recoveryPlanRef.current || fatalError) return;
+    beginRecovery('manual', selectedKeyRef.current);
   }
   function resetConversationView() {
     historyRef.current = []; setChat([]); setTokens([]); setSelectedRunId(null);
@@ -206,9 +312,14 @@ export default function App() {
   function selectModel(key: ModelKey, disposePrevious = true) {
     if (loadingKeyRef.current || activeRef.current || loading || busy) return false;
     if (key === selectedKeyRef.current) return true;
+    if (recoveryPlanRef.current) {
+      recoveryPlanRef.current = null; setRecoveryStage('idle'); setRecoveryNeeded(false);
+      addLog('Recuperação cancelada: outro modelo foi selecionado. O carregamento aguarda uma nova ação.', { code: 'RECOVERY_SELECTION_CHANGED' });
+    }
+    automaticRecoveryUsedRef.current = false;
     const previousLoaded = loadedKeyRef.current;
     selectedKeyRef.current = key; loadedKeyRef.current = null;
-    setSelectedKey(key); setLoadedKey(null); setLoadMs(null); setError('');
+    setSelectedKey(key); setLoadedKey(null); setLoadMs(null); setError(''); setErrorDetail(null);
     setProgress({ loaded: 0, total: 0, file: '' }); resetConversationView();
     const info = metadataFor(getModel(key)); modelRef.current = info; setModel(info);
     if (disposePrevious && previousLoaded) send({ type: 'dispose' });
@@ -216,18 +327,25 @@ export default function App() {
     addLog(`${getModel(key).name} selecionado. A conversa foi reiniciada; os resultados anteriores continuam no JSON.`);
     return true;
   }
-  function loadModel(key: ModelKey = selectedKeyRef.current) {
-    if (loadingKeyRef.current || activeRef.current || loading || busy || loadedKeyRef.current === key || unavailableReason(getModel(key))) return;
-    if (!selectModel(key, false)) return;
+  function loadModel(key: ModelKey = selectedKeyRef.current, options: { preserveConversation?: boolean; recovery?: boolean } = {}) {
+    if (loadingKeyRef.current || activeRef.current || loading || busy || loadedKeyRef.current === key || unavailableReason(getModel(key))) return false;
+    if (options.preserveConversation) {
+      if (key !== selectedKeyRef.current) return false;
+    } else if (!selectModel(key, false)) return false;
+    if (!options.recovery) {
+      automaticRecoveryUsedRef.current = false; recoveryPlanRef.current = null;
+      setRecoveryNeeded(false); setRecoveryStage('idle');
+    }
     loadingKeyRef.current = key; loadedKeyRef.current = null;
-    setLoadedKey(null); setLoading(true); setLoadMs(null); setError(''); setPhase('download');
+    setLoadedKey(null); setLoading(true); setLoadMs(null); setError(''); setErrorDetail(null); setPhase('download');
     setProgress({ loaded: 0, total: 0, file: '' }); setDidactic(false); setPlaying(false);
     addLog(`Baixar e carregar: ${getModel(key).name}, variante ${getModel(key).dtype}. O navegador pode reutilizar arquivos do cache.`);
     send({ type: 'load', modelKey: key });
+    return true;
   }
   function releaseModel() {
     if (loadingKeyRef.current || activeRef.current || loading || busy) return;
-    loadedKeyRef.current = null; setLoadedKey(null); setLoadMs(null); setError(''); resetConversationView();
+    loadedKeyRef.current = null; setLoadedKey(null); setLoadMs(null); setError(''); setErrorDetail(null); resetConversationView();
     send({ type: 'dispose' }); setPhase('idle');
     addLog('Modelo liberado da memória. O cache de arquivos é administrado pelo navegador.');
   }
@@ -242,10 +360,10 @@ export default function App() {
     if (!text || !loaded || busy || loadingKeyRef.current || activeRef.current || loadedKeyRef.current !== selectedKeyRef.current || text.length > 12000) return;
     const requestId = crypto.randomUUID();
     const messages: ChatMessage[] = [{ role: 'system', content: task.systemPrompt }, ...(mode === 'chat' ? historyRef.current : []), { role: 'user', content: text }];
-    activeRef.current = { id: requestId, input: text, mode, model: { ...modelRef.current }, messages, generation: { maxNewTokens: maxTokens, doSample: false, contextLimit: 2048, enableThinking: selectedModel.enableThinking ?? false }, visualizationEnabled, caseId: benchmarkCases.find(item => item.mode === mode && item.input === text)?.id ?? null };
+    activeRef.current = { id: requestId, input: text, mode, model: { ...modelRef.current }, messages, generation: { maxNewTokens: maxTokens, doSample: false, contextLimit: 2048, maxInputTokens: selectedModel.maxInputTokens, enableThinking: selectedModel.enableThinking ?? false }, visualizationEnabled, caseId: benchmarkCases.find(item => item.mode === mode && item.input === text)?.id ?? null };
     attemptsRef.current += 1;
     setSelectedRunId(null);
-    setBusy(true); setError(''); setTokens([]); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
+    setBusy(true); setError(''); setErrorDetail(null); setTokens([]); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
     setDidactic(false); setPlaying(false); setInput('');
     setChat(previous => [...(mode === 'chat' ? previous : []), { id: `${requestId}-user`, role: 'user', content: text }, { id: requestId, role: 'assistant', content: '', pending: true }]);
     addLog('Mensagem enviada ao Worker local.');
@@ -253,13 +371,13 @@ export default function App() {
   }
   function clearChat() {
     if (busy || loading) return;
-    historyRef.current = []; setChat([]); setTokens([]); setError(''); send({ type: 'reset' });
+    historyRef.current = []; setChat([]); setTokens([]); setError(''); setErrorDetail(null); send({ type: 'reset' });
     setSelectedRunId(null); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
     setPhase(loaded ? 'ready' : 'idle'); addLog('Conversa limpa. O próximo contexto começa vazio.');
   }
   function exportResults() {
     exportJson(`keycore-1bit-resultados-${new Date().toISOString().slice(0, 10)}.json`, {
-      appVersion: '0.2.0', exportedAt: new Date().toISOString(), selectedModel: metadataFor(selectedModel), activeModel: loaded ? model : null,
+      appVersion: APP_VERSION, exportedAt: new Date().toISOString(), selectedModel: metadataFor(selectedModel), activeModel: loaded ? model : null,
       environment: { userAgent: navigator.userAgent, adapter: capability?.adapter || 'Não informado pelo navegador', webgpu: capability?.supported ?? null, shaderF16: capability?.shaderF16 ?? null },
       modelLoads: modelLoadsRef.current, measurements: 'Eventos reais do runtime. Memória total da GPU não medida. Tempos incluem o contexto de cada execução. Cada resultado registra seu próprio modelo e configuração.',
       formulas: { decodeTps: '(N - 1) / ((ultimoTokenMs - primeiroTokenMs) / 1000), N >= 2' },
@@ -267,12 +385,50 @@ export default function App() {
       runs: runs.map(run => ({ ...run, evaluation: run.stopped ? { label: 'Interrompido', pass: null } : evaluateOutput(run.mode, run.output, run.input) })),
     });
   }
+  function exportDiagnostics() {
+    const at = new Date().toISOString();
+    exportJson(`keycore-ia-diagnostico-${at.replace(/[:.]/g, '-')}.json`, {
+      schemaVersion: 1, appVersion: APP_VERSION, exportedAt: at,
+      runtime: { name: 'Transformers.js', version: model.runtimeVersion, backend: 'webgpu', workerEpoch: workerGenerationRef.current },
+      selectedModel: { ...metadataFor(selectedModel), contextLimit: 2048, maxInputTokens: selectedModel.maxInputTokens ?? null },
+      loadedModel: loadedKeyRef.current ? modelRef.current : null,
+      capability: capability ? { supported: capability.supported, shaderF16: capability.shaderF16, adapter: capability.adapter, reason: capability.reason } : null,
+      environment: { userAgent: navigator.userAgent, secureContext: window.isSecureContext },
+      state: { phase, loading, busy, recoveryNeeded, recoveryStage },
+      recovery: { automaticAttemptsPerIncident: 1, automaticAttemptUsed: automaticRecoveryUsedRef.current, pendingModelKey: recoveryPlanRef.current?.modelKey ?? null },
+      retainedEventsLimit: 250, retainedErrorsLimit: 50,
+      errors: diagnosticErrorsRef.current, events: diagnosticEventsRef.current,
+      privacy: 'Diagnóstico exportado localmente, sem textos de prompts ou respostas. Nenhum envio remoto foi realizado.',
+    });
+  }
+
+  useEffect(() => {
+    const plan = recoveryPlanRef.current;
+    if (!plan || plan.stage !== 'checking' || capability === null) return;
+    if (plan.modelKey !== selectedKeyRef.current) {
+      recoveryPlanRef.current = null; setRecoveryStage('idle'); setRecoveryNeeded(false);
+      addLog('Recuperação cancelada porque a seleção de modelo mudou.', { code: 'RECOVERY_SELECTION_CHANGED' });
+      return;
+    }
+    const spec = getModel(plan.modelKey);
+    if (!capability.supported || (spec.requiresShaderF16 && !capability.shaderF16)) {
+      recoveryPlanRef.current = null; setRecoveryStage('manual');
+      addLog('Validador: a GPU não atende à seleção atual. O recarregamento automático foi interrompido.', { level: 'warning', code: 'RECOVERY_GPU_UNAVAILABLE' });
+      return;
+    }
+    plan.stage = 'loading'; setRecoveryStage('loading');
+    addLog(`Validador: GPU compatível. Recarregando ${spec.name} e preservando a conversa.`, { code: 'RECOVERY_MODEL_LOADING' });
+    if (!loadModel(plan.modelKey, { preserveConversation: true, recovery: true })) {
+      recoveryPlanRef.current = null; setRecoveryStage('manual');
+      addLog('O validador bloqueou o recarregamento. A tentativa manual permanece disponível.', { level: 'warning', code: 'RECOVERY_LOAD_BLOCKED' });
+    }
+  }, [capability, selectedKey, workerEpoch, addLog]);
 
   return <>
     <a className="skip-link" href="#laboratorio">Ir para o laboratório</a>
     <header className="topbar">
       <a className="brand" href="#inicio" aria-label="KeyCore IA Lab, início">
-        <img src="./brand/keycore-logo.png" alt="KeyCore" width="256" height="81" />
+        <img src={theme === 'dark' ? './brand/keycore-logo-dark.png' : './brand/keycore-logo.png'} alt="KeyCore" width={theme === 'dark' ? 384 : 256} height={theme === 'dark' ? 121 : 81} />
         <span className="brand-divider" aria-hidden="true" />
         <span className="brand-sub">IA Lab</span>
       </a>
@@ -283,6 +439,10 @@ export default function App() {
       </nav>
       <div className="header-links">
         <a className="institutional-link" href="https://keycore.com.br" target="_blank" rel="noreferrer">Conheça a KeyCore <Icon name="external" size={12} /></a>
+        <div className="theme-switch" role="group" aria-label="Tema da interface">
+          <button type="button" aria-label="Ativar tema claro" aria-pressed={theme === 'light'} title="Tema claro" onClick={() => setTheme('light')}><Icon name="sun" size={15} /><span>Claro</span></button>
+          <button type="button" aria-label="Ativar tema escuro" aria-pressed={theme === 'dark'} title="Tema escuro" onClick={() => setTheme('dark')}><Icon name="moon" size={15} /><span>Escuro</span></button>
+        </div>
         <a className="github-link" href="https://github.com/rogerin/keycore-1bit-lab" aria-label="GitHub do projeto" target="_blank" rel="noreferrer"><Icon name="github" size={18} /><span>GitHub</span></a>
       </div>
     </header>
@@ -338,7 +498,20 @@ export default function App() {
         <div className="model-actions"><span className="engine-model-chip">{selectedModel.name}<small>{selectedModel.quantizationLabel}</small></span>{loaded && <button className="button-quiet" disabled={busy || loading} onClick={releaseModel}>Liberar modelo</button>}</div>
         {loading && <div className="download-progress"><div className="progress-copy"><span>{phase === 'initializing' ? 'Inicializando o modelo e preparando a GPU' : 'Carregando arquivos do modelo'}</span><span>{progress.total ? `${number(progress.loaded / 1e6)} / ${number(progress.total / 1e6)} MB` : 'Preparando download'}</span></div><progress value={percent} max="100" aria-label="Progresso de carregamento" /></div>}
       </section>
-      {(error || fatalError || capability?.supported === false) && <div className="notice" role="status"><strong>{error || fatalError ? 'O experimento precisa de atenção' : 'Este navegador não disponibilizou uma GPU compatível'}</strong><p>{error || (fatalError ? 'O motor de IA foi interrompido. Recarregue a aplicação para reiniciá-lo.' : capability?.reason) || 'Use um navegador com WebGPU em HTTPS. Você pode continuar explorando o pipeline didático.'}</p>{fatalError && <button className="button-quiet" onClick={() => window.location.reload()}>Recarregar aplicação <Icon name="reset" size={15} /></button>}</div>}
+      {(error || fatalError || recoveryNeeded || capability?.supported === false) && <div className="notice" role="status">
+        <strong>{recoveryStage === 'checking' || recoveryStage === 'loading' ? 'Recuperando o modelo' : error || fatalError || recoveryNeeded ? 'O experimento precisa de atenção' : 'Este navegador não disponibilizou uma GPU compatível'}</strong>
+        <p>{error || (fatalError ? 'O motor de IA foi interrompido. Recarregue a aplicação para reiniciá-lo.' : recoveryNeeded ? 'Sua seleção, conversa e resultados foram preservados. A geração não será repetida automaticamente.' : capability?.reason) || 'Use um navegador com WebGPU em HTTPS. Você pode continuar explorando o pipeline didático.'}</p>
+        {recoveryNeeded && !fatalError && <div className="recovery-actions">
+          <p>{recoveryStage === 'checking' ? 'Verificando a GPU no novo motor antes de recarregar o mesmo modelo…' : recoveryStage === 'loading' ? `Recarregando ${selectedModel.name}. Seu texto continuará disponível para um novo envio.` : 'A recuperação automática parou. Ajuste o navegador ou tente recarregar o modelo manualmente.'}</p>
+          <button className="button-outline" disabled={loading || busy || recoveryStage === 'checking' || recoveryStage === 'loading'} onClick={recoverManually}><Icon name="reset" size={15} />Recarregar modelo</button>
+        </div>}
+        {errorDetail && <details className="error-details"><summary>Detalhes técnicos {errorDetail.code && <code>{errorDetail.code}</code>}</summary><pre>{errorDetail.detail || 'O código e os eventos desta falha estão disponíveis no diagnóstico.'}</pre></details>}
+        <div className="notice-actions">
+          {fatalError && <button className="button-outline" onClick={() => window.location.reload()}>Recarregar aplicação <Icon name="reset" size={15} /></button>}
+          <button className="button-outline" onClick={exportDiagnostics}><Icon name="download" size={15} />Exportar diagnóstico</button>
+        </div>
+      </div>}
+
 
       <div id="experimento" className="lab-grid">
         <section className="panel chat-panel" aria-labelledby="chat-title">
@@ -348,7 +521,7 @@ export default function App() {
           <label className="case-picker"><span>Teste guiado</span><select value={selectedCase} disabled={busy} onChange={event => { const id = event.target.value; setSelectedCase(id); const test = benchmarkCases.find(item => item.id === id); if (test) setInput(test.input); }}><option value="">Escolher um exemplo em português</option>{filteredCases.map((item, index) => <option value={item.id} key={item.id}>{index + 1}. {item.input.slice(0, 65)}{item.input.length > 65 ? '…' : ''}</option>)}</select></label>
           <div className="chat-feed" aria-label="Conversa" aria-busy={busy}>
             {chat.length === 0 && <div className="chat-empty"><div className="empty-glyph"><Icon name="layers" size={25} /></div><h3>Sua próxima ideia<br />começa com uma pergunta.</h3><p>Carregue um modelo para gerar respostas.<br />Você já pode explorar o passo a passo ao lado.</p><button className="example-button" onClick={() => setInput(task.example)}>Usar um exemplo <Icon name="arrow" size={16} /></button></div>}
-            {chat.map(item => <div key={item.id} className={`message message-${item.role}`}><span className="message-author">{item.role === 'user' ? 'Você' : `${selectedModel.name} · local`}</span><div className="message-content">{item.content || (item.pending ? <span className="thinking"><i /><i /><i /> Processando no seu aparelho</span> : 'Nenhum texto gerado.')}{item.pending && item.content && <span className="cursor" />}</div></div>)}
+            {chat.map(item => <div key={item.id} className={`message message-${item.role}`}><span className="message-author">{item.role === 'user' ? 'Você' : `${selectedModel.name} · local`}</span>{item.failed && <span className="message-failed">Geração não concluída</span>}<div className="message-content">{item.content || (item.pending ? <span className="thinking"><i /><i /><i /> Processando no seu aparelho</span> : 'Nenhum texto gerado.')}{item.pending && item.content && <span className="cursor" />}</div></div>)}
             <div ref={chatEnd} />
           </div>
           <form className="composer" onSubmit={event => { event.preventDefault(); submit(); }}>
@@ -356,14 +529,14 @@ export default function App() {
             <textarea id="prompt" value={input} maxLength={12000} disabled={busy} placeholder={loaded ? 'Escreva sua mensagem…' : 'Prepare sua mensagem. Depois, carregue um modelo para começar.'} onChange={event => { setInput(event.target.value); setSelectedCase(''); }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
             <div className="composer-bottom"><span>{busy ? 'Geração local em andamento' : 'Ctrl / ⌘ + Enter para enviar'}</span>{busy ? <button type="button" className="send-button stop" onClick={() => send({ type: 'stop' })}><Icon name="stop" size={16} />Interromper</button> : <button type="submit" className="send-button" disabled={!loaded || !input.trim()} aria-label="Gerar resposta">Gerar <Icon name="arrow" size={16} /></button>}</div>
           </form>
-          <p className="session-note">A conversa fica apenas nesta sessão. Os downloads iniciais usam a rede.</p>
+          <p className="session-note">A conversa fica apenas nesta sessão. Os downloads iniciais usam a rede.{selectedModel.maxInputTokens && <span className="model-input-limit">Entrada total de até {selectedModel.maxInputTokens} tokens, incluindo instruções e histórico.</span>}</p>
         </section>
 
         <section id="pipeline" className="panel pipeline-panel" aria-labelledby="pipeline-title">
           <div className="panel-heading"><div><span className="section-index">03 / ACOMPANHE</span><h2 id="pipeline-title">Do texto à resposta.</h2></div><span className="three-badge">Visualização 3D</span></div>
           <div className="pipeline-controls"><div className="segmented" role="group" aria-label="Modo da visualização"><button className={didactic ? 'selected' : ''} aria-pressed={didactic} onClick={() => { setDidactic(true); setPlaying(false); }}>Passo a passo</button><button className={!didactic ? 'selected' : ''} aria-pressed={!didactic} onClick={() => { setDidactic(false); setPlaying(false); }}>Ao vivo {busy && <i />}</button></div><span className={`mode-caption ${didactic ? '' : 'live'}`}>{didactic ? 'Modo didático' : 'Eventos reais'}</span></div>
           <div className="visual-toggle"><label><input type="checkbox" checked={visualizationEnabled} disabled={busy} onChange={event => setVisualizationEnabled(event.target.checked)} /> Cena 3D ativa</label><span>Desative para medir com menos renderização</span></div>
-          {visualizationEnabled ? <PipelineScene phase={phase} tokenCount={live.count} progress={percent} didactic={didactic} step={step} weightsLabel={weightsLabel} reducedMotion={reducedMotion.current || (didactic && !playing)} /> : <div className="visual-disabled"><Icon name="layers" size={32} /><strong>Renderização 3D desativada</strong><span>As etapas e métricas continuam funcionando.</span></div>}
+          {visualizationEnabled ? <PipelineScene phase={phase} tokenCount={live.count} progress={percent} didactic={didactic} step={step} weightsLabel={weightsLabel} theme={theme} reducedMotion={reducedMotion.current || (didactic && !playing)} /> : <div className="visual-disabled"><Icon name="layers" size={32} /><strong>Renderização 3D desativada</strong><span>As etapas e métricas continuam funcionando.</span></div>}
           <div className="step-track" aria-label="Etapas do pipeline">{stages.map((stage, index) => <button key={stage.label} className={visibleStep === index ? 'current' : ''} aria-label={`Etapa ${index + 1}: ${stage.title}`} aria-current={visibleStep === index ? 'step' : undefined} onClick={() => { setDidactic(true); setPlaying(false); setStep(index); }}><span>{String(index + 1).padStart(2, '0')}</span></button>)}</div>
           <div className="stage-explanation" aria-live="polite" aria-atomic="true"><div><span className="stage-number">{visibleStep < 0 ? '·' : String(visibleStep + 1).padStart(2, '0')}</span><h3>{!didactic && loading ? 'Preparando o modelo' : visibleStep < 0 ? 'Aguardando uma execução' : stages[visibleStep].title}</h3></div><p>{!didactic && loading ? `Os arquivos de ${selectedModel.name} são baixados ou recuperados do cache. Depois, o runtime prepara a GPU. Ainda não há geração de resposta.` : visibleStep < 0 ? 'Carregue um modelo e envie uma mensagem para acompanhar os eventos reais. Você também pode explorar a explicação passo a passo.' : stages[visibleStep].description}</p></div>
           {didactic && <div className="step-buttons"><button className="button-quiet" onClick={() => setPlaying(value => !value)}><Icon name={playing ? 'pause' : 'play'} size={16} />{playing ? 'Pausar' : 'Reproduzir'}</button><button className="button-quiet next-step" onClick={() => { setPlaying(false); setStep(value => (value + 1) % stages.length); }}>Próxima etapa <Icon name="next" size={16} /></button></div>}
@@ -387,10 +560,10 @@ export default function App() {
         </div>
         <div className="details-grid">
           <section className="panel evaluation-panel"><div className="minor-heading"><h3>Qualidade da resposta</h3><span className={evaluation?.pass === true ? 'quality-pass' : evaluation?.pass === false ? 'quality-fail' : 'quality-pending'}>{last?.stopped ? 'Interrompido' : evaluation?.pass === true ? 'Passou no teste' : evaluation?.pass === false ? 'Revisar' : 'A avaliar'}</span></div>{evaluation ? <><p>{evaluation.label}</p><ul>{evaluation.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul></> : <p>Execute um teste guiado para verificar classificação ou extração. Resumos e conversa têm critérios de revisão humana. Nenhum resultado foi presumido.</p>}<div className="evaluation-footer">40 casos sintéticos em português. Respostas livres exigem revisão.</div></section>
-          <section className="panel events-panel"><div className="minor-heading"><h3>Diário do experimento</h3><span className="quiet">Eventos reais</span></div><ol>{logs.length ? logs.slice(0, 5).map(log => <li key={log.id}><time>{log.time}</time><span>{log.text}</span></li>) : <li><span>Aguardando o primeiro evento.</span></li>}</ol></section>
+          <section className="panel events-panel"><div className="minor-heading"><h3>Validador e eventos</h3><button className="diagnostic-export" onClick={exportDiagnostics}><Icon name="download" size={14} />Exportar diagnóstico</button></div><ol>{logs.length ? logs.slice(0, 5).map(log => <li key={log.id} className={`event-${log.level}`}><time>{log.time}</time><span>{log.text}</span></li>) : <li><span>Aguardando o primeiro evento.</span></li>}</ol></section>
         </div>
         <button className="advanced-toggle" aria-expanded={showDetails} onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Ocultar' : 'Ver'} detalhes técnicos e limites <span aria-hidden="true">{showDetails ? '−' : '+'}</span></button>
-        {showDetails && <section className="advanced-panel"><div><h3>Modelo selecionado e execução</h3><dl><dt>Modelo</dt><dd>{model.id}</dd><dt>Revisão</dt><dd>{model.revision.slice(0, 12)}</dd><dt>Motor</dt><dd>Transformers.js {model.runtimeVersion} · WebGPU · {model.dtype}</dd><dt>Estado</dt><dd>{loaded ? 'Carregado na memória' : loading ? 'Carregando arquivos e inicializando' : 'Selecionado, ainda não carregado'}</dd><dt>Carregamento total</dt><dd>{loadMs === null ? 'Ainda não medido' : `${number(loadMs / 1000)} s (inclui inicialização)`}</dd><dt>Tokens de entrada</dt><dd>{last?.metrics.inputTokens ?? 'Disponível ao concluir uma geração'}</dd><dt>RAM / VRAM total</dt><dd>Medição indisponível nesta PoC</dd></dl></div><div><h3>Geração e interpretação</h3><label className="token-limit">Limite de saída<select value={maxTokens} disabled={busy} onChange={event => setMaxTokens(Number(event.target.value))}><option value={128}>128 tokens</option><option value={256}>256 tokens</option><option value={512}>512 tokens</option></select></label><p>Contexto limitado a 2.048 tokens, incluindo entrada e limite de saída. A velocidade usa (N − 1) dividido pelo intervalo entre o primeiro e o último token. O modo thinking fica desativado nos modelos que oferecem essa opção.</p><p>Um modelo fica ativo por vez. O cache do navegador pode guardar arquivos de vários modelos, mas carregar e liberar a memória são operações separadas. Reabrir toda a aplicação offline ainda não é uma capacidade validada.</p></div></section>}
+        {showDetails && <section className="advanced-panel"><div><h3>Modelo selecionado e execução</h3><dl><dt>Modelo</dt><dd>{model.id}</dd><dt>Revisão</dt><dd>{model.revision.slice(0, 12)}</dd><dt>Motor</dt><dd>Transformers.js {model.runtimeVersion} · WebGPU · {model.dtype}</dd><dt>Estado</dt><dd>{loaded ? 'Carregado na memória' : loading ? 'Carregando arquivos e inicializando' : 'Selecionado, ainda não carregado'}</dd><dt>Carregamento total</dt><dd>{loadMs === null ? 'Ainda não medido' : `${number(loadMs / 1000)} s (inclui inicialização)`}</dd><dt>Teto de entrada</dt><dd>{selectedModel.maxInputTokens ? `${selectedModel.maxInputTokens} tokens, incluindo instruções e histórico` : 'Contexto disponível após reservar a saída'}</dd><dt>Tokens de entrada</dt><dd>{last?.metrics.inputTokens ?? 'Disponível ao concluir uma geração'}</dd><dt>RAM / VRAM total</dt><dd>Medição indisponível nesta PoC</dd></dl></div><div><h3>Geração e interpretação</h3><label className="token-limit">Limite de saída<select value={maxTokens} disabled={busy} onChange={event => setMaxTokens(Number(event.target.value))}><option value={128}>128 tokens</option><option value={256}>256 tokens</option><option value={512}>512 tokens</option></select></label><p>Contexto limitado a 2.048 tokens, incluindo entrada e limite de saída. A velocidade usa (N − 1) dividido pelo intervalo entre o primeiro e o último token. O modo thinking fica desativado nos modelos que oferecem essa opção.</p><p>Um modelo fica ativo por vez. O cache do navegador pode guardar arquivos de vários modelos, mas carregar e liberar a memória são operações separadas. Reabrir toda a aplicação offline ainda não é uma capacidade validada.</p></div></section>}
       </section>
     </main>
 

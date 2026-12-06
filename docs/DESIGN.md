@@ -26,7 +26,7 @@ A fonte do H1 e do botão Entrar foi confirmada como Inter. O gradiente do títu
 
 ## Adaptação ao produto
 
-A PoC usa superfícies claras, tipografia legível e acentos pontuais. O logotipo oficial substitui o símbolo provisório. O cabeçalho identifica a marca e o produto, com navegação curta para modelos, laboratório e resultados.
+A PoC oferece temas claro e escuro, com tipografia legível e acentos pontuais. O tema claro é o padrão inicial. O escuro adapta as superfícies para navy e ardósia, com texto claro e a variante oficial branca do logotipo. O logotipo oficial substitui o símbolo provisório. O cabeçalho identifica a marca e o produto, com navegação curta para modelos, laboratório e resultados.
 
 O fluxo principal permanece escolher um modelo, baixar e carregar, experimentar uma tarefa e acompanhar o processo. Detalhes técnicos ficam em áreas expansíveis. O catálogo mantém a distinção entre selecionar, carregar e liberar um modelo.
 
@@ -36,10 +36,17 @@ Os espaçamentos, tamanhos dos cartões e adaptação responsiva são decisões 
 
 ## Arquivos
 
-- `public/brand/keycore-logo.png`: marca oficial, preservada sem alterações.
+- `public/brand/keycore-logo.png`: marca oficial para fundo claro, preservada sem alterações.
+- `public/brand/keycore-logo-dark.png`: variante oficial para fundo escuro, preservada sem alterações.
 - `public/brand/README.md`: origem, dimensões e hash do asset.
 - `src/styles.css`: tokens e componentes da interface.
 - `src/components/pipeline-scene.css`: visualização e alternativa 2D.
 - `src/components/PipelineScene.tsx`: cores dos materiais Three.js.
 
 A fonte Inter é obtida do Google Fonts; o logotipo é servido localmente pela aplicação. O uso de fontes externas não transmite o texto das conversas.
+
+## Preferência de tema
+
+O seletor Claro/Escuro fica no cabeçalho e informa o estado selecionado por `aria-pressed`. A preferência é armazenada na chave `keycore-ia-lab-theme`, com tratamento para navegadores que bloqueiam `localStorage`. Um pequeno script aplica a preferência antes da montagem da interface, evitando um primeiro quadro claro quando a pessoa escolheu o tema escuro.
+
+A troca de tema recolore os materiais da cena Three.js existente e a alternativa 2D. Não recria o renderizador nem interfere no Worker de inferência. Os tokens do tema escuro são uma adaptação do laboratório, não um manual oficial de marca.

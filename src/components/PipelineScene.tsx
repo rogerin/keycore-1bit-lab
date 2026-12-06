@@ -12,6 +12,12 @@ type PipelineSceneProps = {
   step: number;
   reducedMotion?: boolean;
   weightsLabel?: string;
+  theme?: 'light' | 'dark';
+};
+
+const PALETTES = {
+  light: { node: 0x334155, magenta: 0xa800a3, cyan: 0x1096c6, base: 0xe2e8f0, activeBase: 0xcbd5e1, outline: 0x94a3b8, track: 0x94a3b8, weightTrack: 0xd9a2d6, gridOpacity: 0.38, ambient: 1.8 },
+  dark: { node: 0x94a3b8, magenta: 0xdf72d9, cyan: 0x42b6d8, base: 0x192538, activeBase: 0x25354b, outline: 0x475569, track: 0x41546f, weightTrack: 0x6e3e73, gridOpacity: 0.12, ambient: 1.5 },
 };
 
 const STAGES = [
@@ -52,7 +58,7 @@ function currentStage(props: PipelineSceneProps) {
 
 /** A conceptual topology. Its highlighted stages use observable runtime events. */
 export default function PipelineScene(props: PipelineSceneProps) {
-  const { phase, tokenCount, progress, didactic, step, reducedMotion = false, weightsLabel = 'Pesos compactos' } = props;
+  const { phase, tokenCount, progress, didactic, step, reducedMotion = false, weightsLabel = 'Pesos compactos', theme = 'light' } = props;
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Array<HTMLLIElement | null>>([]);
@@ -60,7 +66,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
   const invalidateRef = useRef<() => void>(() => undefined);
   const [fallback, setFallback] = useState(false);
   const [systemReducedMotion, setSystemReducedMotion] = useState(false);
-  latest.current = { ...props, reducedMotion: reducedMotion || systemReducedMotion };
+  latest.current = { ...props, theme, reducedMotion: reducedMotion || systemReducedMotion };
   const active = currentStage(props);
 
   useEffect(() => {
@@ -73,7 +79,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
 
   useEffect(() => {
     invalidateRef.current();
-  }, [phase, tokenCount, progress, didactic, step, reducedMotion, systemReducedMotion]);
+  }, [phase, tokenCount, progress, didactic, step, reducedMotion, systemReducedMotion, theme]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -100,7 +106,10 @@ export default function PipelineScene(props: PipelineSceneProps) {
 
     const board = new THREE.Group();
     scene.add(board);
-    scene.add(new THREE.AmbientLight(0xffffff, 1.8));
+    let sceneTheme = latest.current.theme ?? 'light';
+    let palette = PALETTES[sceneTheme];
+    const ambient = new THREE.AmbientLight(0xffffff, palette.ambient);
+    scene.add(ambient);
     const light = new THREE.DirectionalLight(0xffffff, 2.4);
     light.position.set(-3, 7, 4);
     scene.add(light);
@@ -111,10 +120,10 @@ export default function PipelineScene(props: PipelineSceneProps) {
     const grid = new THREE.GridHelper(15, 35, 0xcbd5e1, 0xe2e8f0);
     grid.position.y = -0.42;
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.38;
+    (grid.material as THREE.Material).opacity = palette.gridOpacity;
     board.add(grid);
 
-    const outlineMaterial = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 });
+    const outlineMaterial = new THREE.LineBasicMaterial({ color: palette.outline, transparent: true, opacity: 0.45 });
     const nodeMaterials: THREE.MeshStandardMaterial[] = [];
     const ringMaterials: THREE.MeshBasicMaterial[] = [];
     const icons: THREE.Group[] = [];
@@ -142,13 +151,13 @@ export default function PipelineScene(props: PipelineSceneProps) {
       const group = new THREE.Group();
       group.position.set(position[0], position[1], position[2]);
       board.add(group);
-      const accent = index === 3 ? 0xa800a3 : index === 4 ? 0x1096c6 : 0x334155;
+      const accent = index === 3 ? palette.magenta : index === 4 ? palette.cyan : palette.node;
       const material = new THREE.MeshStandardMaterial({
         color: accent, roughness: 0.5, metalness: 0.2,
         emissive: accent, emissiveIntensity: 0.06,
       });
       nodeMaterials.push(material);
-      const baseMaterial = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7, metalness: 0.12 });
+      const baseMaterial = new THREE.MeshStandardMaterial({ color: palette.base, roughness: 0.7, metalness: 0.12 });
       const pedestal = addMesh(group, geometry.base, baseMaterial, 0, -0.2);
       pedestals.push(pedestal);
       const ringMaterial = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.38 });
@@ -214,18 +223,37 @@ export default function PipelineScene(props: PipelineSceneProps) {
       const midpoint = start.clone().lerp(end, 0.5);
       midpoint.y += from === 2 && to === 4 ? 0.32 : 0.06;
       const curve = new THREE.QuadraticBezierCurve3(start, midpoint, end);
-      const trackMaterial = new THREE.LineBasicMaterial({ color: from === 3 ? 0xd9a2d6 : 0x94a3b8, transparent: true, opacity: 0.8 });
+      const trackMaterial = new THREE.LineBasicMaterial({ color: from === 3 ? palette.weightTrack : palette.track, transparent: true, opacity: 0.8 });
       const track = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), trackMaterial);
       board.add(track);
-      const pulseMaterial = new THREE.MeshBasicMaterial({ color: from === 3 ? 0xa800a3 : 0x1096c6, transparent: true, opacity: 0.9 });
+      const pulseMaterial = new THREE.MeshBasicMaterial({ color: from === 3 ? palette.magenta : palette.cyan, transparent: true, opacity: 0.9 });
       const particles = Array.from({ length: 3 }, () => {
         const particle = new THREE.Mesh(particleGeometry, pulseMaterial);
         particle.visible = false;
         board.add(particle);
         return particle;
       });
-      return { from, to, curve, trackMaterial, particles, edgeIndex };
+      return { from, to, curve, trackMaterial, pulseMaterial, particles, edgeIndex };
     });
+
+    // Recolor the existing scene. A theme change must not recreate GPU contexts.
+    const applyTheme = (nextTheme: 'light' | 'dark') => {
+      sceneTheme = nextTheme;
+      palette = PALETTES[nextTheme];
+      ambient.intensity = palette.ambient;
+      (grid.material as THREE.Material).opacity = palette.gridOpacity;
+      outlineMaterial.color.setHex(palette.outline);
+      nodeMaterials.forEach((material, index) => {
+        const accent = index === 3 ? palette.magenta : index === 4 ? palette.cyan : palette.node;
+        material.color.setHex(accent);
+        material.emissive.setHex(accent);
+        ringMaterials[index].color.setHex(accent);
+      });
+      tracks.forEach(({ from, trackMaterial, pulseMaterial }) => {
+        trackMaterial.color.setHex(from === 3 ? palette.weightTrack : palette.track);
+        pulseMaterial.color.setHex(from === 3 ? palette.magenta : palette.cyan);
+      });
+    };
 
     let width = 0;
     let height = 0;
@@ -281,6 +309,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
       if (stopped) return;
       frame = window.requestAnimationFrame(render);
       const state = latest.current;
+      if ((state.theme ?? 'light') !== sceneTheme) applyTheme(state.theme ?? 'light');
       const selected = currentStage(state);
       const moving = !state.reducedMotion && (state.didactic || ['download', 'initializing', 'tokenizing', 'prefill', 'decoding'].includes(state.phase));
       const interval = state.phase === 'decoding' && !state.didactic ? 1000 / 16 : 1000 / 24;
@@ -299,7 +328,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
         material.emissiveIntensity = isActive ? 0.2 + pulse + (index === 4 ? tokenPulse * 0.18 : 0) : 0.03;
         ringMaterials[index].opacity = isActive ? 0.9 : 0.2;
         rings[index].scale.setScalar(isActive ? 1.02 + pulse * 0.2 : 1);
-        (pedestals[index].material as THREE.MeshStandardMaterial).color.setHex(isActive ? 0xcbd5e1 : 0xe2e8f0);
+        (pedestals[index].material as THREE.MeshStandardMaterial).color.setHex(isActive ? palette.activeBase : palette.base);
         icons[index].position.y = 0.1 + (isActive && moving ? Math.sin(time * 1.8) * 0.035 : 0);
         if (index === 2 || index === 4) icons[index].rotation.y = moving && isActive ? time * 0.18 : 0.15;
       });
@@ -365,7 +394,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
       : 'Explore as etapas ou carregue o modelo para acompanhar uma execução real.';
 
   return (
-    <figure className={`pipeline-scene${fallback ? ' pipeline-scene--fallback' : ''}`} aria-label="Visualização do pipeline de IA">
+    <figure className={`pipeline-scene${fallback ? ' pipeline-scene--fallback' : ''}`} data-theme={theme} aria-label="Visualização do pipeline de IA">
       <div className="pipeline-scene__viewport" ref={viewportRef}>
         <div className="pipeline-scene__ambient" aria-hidden="true" />
         <div className="pipeline-scene__meta">
