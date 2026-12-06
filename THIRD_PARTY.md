@@ -1,0 +1,16 @@
+# Componentes de terceiros
+
+O projeto usa os componentes abaixo e preserva os termos de seus autores. Os pesos do modelo são baixados da origem e não fazem parte do código-fonte deste repositório.
+
+| Componente | Versão | Licença e fonte |
+|---|---|---|
+| Bonsai 1.7B ONNX | Revisão `89d9efdafdad2249a8c8f1568ecf2f1707866d31` | [Apache-2.0, ficha do modelo](https://huggingface.co/onnx-community/Bonsai-1.7B-ONNX) |
+| Transformers.js | 4.3.2 | [Apache-2.0](https://github.com/huggingface/transformers.js/blob/main/LICENSE) |
+| ONNX Runtime | Resolvido pelo lockfile | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
+| Three.js | 0.183.2 | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE) |
+| React e React DOM | 19.2.4 | [MIT](https://github.com/facebook/react/blob/main/LICENSE) |
+| Vite | 8.0.4 | [MIT](https://github.com/vitejs/vite/blob/main/LICENSE) |
+| Manrope | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/manrope) |
+| DM Sans | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/dmsans) |
+
+Uma cópia dos avisos de licença das dependências de execução acompanha a pasta `public/licenses/`, incluída no build estático. As demais dependências constam do arquivo de lock e preservam suas licenças originais.
