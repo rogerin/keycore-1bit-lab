@@ -2,7 +2,7 @@
 
 Consulta das fontes: 6 de dezembro de 2026. Configuração executável: `src/lib/models.ts`.
 
-A versão 0.3 acrescenta uma guarda específica de entrada para Qwen2.5 MHA e diagnóstico de falhas do motor. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
+A aplicação mantém a guarda específica de entrada do Qwen2.5 MHA ao ajustar a janela de contexto. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
 
 O catálogo reúne três opções de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
 
@@ -29,6 +29,28 @@ O número de parâmetros, a arquitetura e a representação mudam entre as opç�
 | `qwen3-0.6b` | `4799e655597b49210adb5c1ebe5b9d3bd04005a0` |
 
 Os SHAs foram obtidos pela API pública do Hugging Face. Os caminhos de configuração, grafo e arquivos externos usam a mesma revisão, evitando misturar tokenizer e pesos de versões diferentes.
+
+## Janela de contexto e orçamento experimental
+
+O Worker lê os limites do aparelho e consulta os dados da revisão carregada. A janela escolhida inclui o prompt renderizado e a reserva de saída. Os valores de `max_position_embeddings` abaixo vêm dos três `config.json` fixados. Os respectivos `tokenizer_config.json` declaram `model_max_length` de 131.072. O catálogo aplica o limite de posições de cada modelo e as restrições adicionais da PoC.
+
+| Modelo e fonte | Posições do modelo | Cache K/V por token, batch 1 | Duas cópias do cache a 4.096 tokens |
+|---|---:|---:|---:|
+| [Bonsai 1.7B](https://huggingface.co/onnx-community/Bonsai-1.7B-ONNX/resolve/89d9efdafdad2249a8c8f1568ecf2f1707866d31/config.json) | 32.768 | 224 KiB | 1.792 MiB |
+| [Qwen2.5 MHA](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA/resolve/b1e71b59c0c33ee49eb562303578961795624293/config.json) | 32.768 | 12 KiB | Janela desabilitada nesta variante |
+| [Qwen3 OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/config.json) | 40.960 | 112 KiB | 896 MiB |
+
+O Bonsai declara YaRN com 8.192 posições originais e fator 4. O custo de uma cópia do cache usa `2 × camadas × cabeças K/V × dimensão da cabeça × bytes por elemento × tokens`. O primeiro fator 2 conta chaves e valores. A estimativa de pico reserva duas cópias para o momento em que o runtime recebe o cache atualizado e ainda conserva o anterior.
+
+A política usa metade da RAM aproximada informada pelo navegador, desconta 768 MiB para pesos e áreas de trabalho do motor e limita o saldo a 2 GiB. No Qwen2.5, até metade desse saldo pode financiar os logits do prefill, até o máximo correspondente a 512 tokens. O restante é o orçamento para cache e atenção. São margens experimentais. O consumo real varia com o runtime, o driver, as ativações e a memória ocupada por outras aplicações.
+
+Os limites WebGPU de um buffer e de uma ligação de armazenamento restringem separadamente o tamanho de cada tensor. Para a janela total, a política considera um tensor K ou V de uma camada e um intermediário MLP com quatro bytes por elemento. Para Qwen2.5, também verifica se os logits de todas as posições de entrada cabem em uma alocação. O navegador pode arredondar ou omitir a RAM do sistema e WebGPU fornece limites por operação. A VRAM livre permanece desconhecida. [Definição de limites WebGPU](https://www.w3.org/TR/webgpu/#limits) · [Descrição de deviceMemory](https://www.w3.org/TR/device-memory/#sec-device-memory-js-api)
+
+O prefill também pode criar um tensor de probabilidades de atenção com `cabeças × tokens de entrada²` elementos. A implementação WebGPU JSEP do ONNX Runtime usa a precisão da consulta para esse tensor. Durante o prefill, a política exige que o tensor caiba em um único buffer e que o saldo de memória comporte a soma desse tensor com uma cópia do cache. A 4.096 tokens, só o tensor de atenção pode exigir 1.024 MiB no Bonsai FP32 ou 512 MiB no Qwen3 FP16. [Código de atenção do runtime fixado](https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/lib/wasm/jsep/webgpu/ops/attention.ts)
+
+O teto de contexto é arredondado para baixo em passos de 256. A janela inicial é de até 2.048 tokens e a reserva inicial é de até 256. Bonsai e Qwen3 oferecem até 4.096 quando há dados de RAM, de buffer e de ligação de armazenamento e os orçamentos permitem. Com dados parciais, o teto é de até 2.048. Um limite conhecido mais estreito pode reduzi-lo ainda mais. O Qwen2.5 mantém o perfil básico e a guarda de até 512 tokens de entrada. Um teto abaixo da menor janela de 256 desabilita a geração naquele perfil.
+
+Uma entrada completa de 2.923 tokens com reserva de 256 pede 3.179 posições. Na janela de 4.096 sobram 917. A janela ampliada permite tentar a geração no Bonsai ou Qwen3 elegível. O resultado depende da memória disponível durante a execução.
 
 ## Composição do download
 
@@ -94,7 +116,7 @@ A [ficha da conversão anterior](https://huggingface.co/onnx-community/Qwen3-0.6
 - [Grafo `model_q4f16.onnx`](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/onnx/model_q4f16.onnx)
 - [Dados `model_q4f16.onnx_data`](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/onnx/model_q4f16.onnx_data)
 
-A configuração declara cache FP16 e um arquivo de dados externos para `model_q4f16.onnx`. O README da variante OPT consultado ainda usa o ID anterior em seu exemplo de código; por isso, a seleção usa os arquivos e a configuração da revisão fixada, mantendo a inferência real como validação pendente.
+A configuração declara cache FP16 e um arquivo de dados externos para `model_q4f16.onnx`. O README da variante OPT consultado ainda usa o ID anterior em seu exemplo de código; por isso, a seleção usa os arquivos e a configuração da revisão fixada. A geração com a janela experimental está registrada em [VALIDACAO.md](./VALIDACAO.md).
 
 O [blog oficial Qwen3](https://qwenlm.github.io/blog/qwen3/) inclui português entre os idiomas da família. A [ficha original Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) identifica Apache-2.0 e documenta `enable_thinking: false`. A PoC usa esse modo para comparar respostas curtas e tarefas estruturadas sem reservar a saída ao modo de raciocínio. Assim como em Qwen2.5, a indicação de licença refere-se ao modelo base.
 
@@ -134,7 +156,7 @@ bytes de logits = tokens de entrada × 151.936 × 4
 
 O catálogo define `maxInputTokens: 512` somente para Qwen2.5 MHA. O Worker aplica essa guarda depois de renderizar o template e contar os tokens reais, antes de executar o modelo. A contagem inclui a instrução de sistema, o histórico, a mensagem atual e os tokens do template. Uma entrada maior é rejeitada com `MODEL_INPUT_LIMIT`, sem truncamento silencioso e sem invalidar o modelo já carregado. O usuário pode reduzir o texto, iniciar outra conversa ou selecionar outro modelo.
 
-**512 é uma escolha conservadora da PoC para reduzir a alocação de logits no prefill. Não é um limite de memória segura medido, nem o limite de contexto da arquitetura.** A execução ainda depende dos recursos do navegador e do dispositivo. Todos os modelos continuam sujeitos ao limite geral da PoC de 2.048 tokens, calculado como entrada mais reserva máxima de saída. Bonsai e Qwen3 não recebem uma guarda adicional de entrada específica no catálogo.
+**O teto de 512 protege a etapa de prefill.** O orçamento de memória e o limite de um buffer podem reduzir a guarda efetiva. Na versão 0.3, o contexto total ficava fixo em 2.048 para todo o catálogo. A janela ajustável segue a política descrita acima.
 
 A assinatura de Qwen2.5 foi confirmada sem baixar o arquivo completo: leitura HTTP 206 dos metadados ONNX no intervalo `478230000-478248999` do grafo fixado. Foram identificadas 51 entradas, incluindo `position_ids` e 48 tensores K/V, e 49 saídas. Bonsai e Qwen3 foram inspecionados por seus grafos pequenos, que utilizam dados externos.
 

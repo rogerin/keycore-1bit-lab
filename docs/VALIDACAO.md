@@ -1,6 +1,29 @@
 # Registro de validação
 
-Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0, 0.2.0 e 0.3.0.
+Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.4.0.
+
+## Versão 0.4.0 · Contexto e reserva ajustáveis
+
+O teste usou mensagens sintéticas, o build de produção, Chrome 158 no macOS e um adaptador WebGPU com `shader-f16`. O navegador informou 16 GiB de RAM aproximada. A VRAM livre não foi medida.
+
+| Verificação | Resultado observado |
+|---|---|
+| Reprodução na página pública 0.3 | O Qwen3 carregado recusou 2.923 tokens de entrada mais 256 de saída na janela de 2.048. |
+| Qwen3 na versão 0.4 | Uma colagem sintética de 16.838 caracteres resultou em 2.923 tokens após aplicar a instrução e o template. O botão de geração ficou desabilitado a 2.048. A 4.096, o saldo foi de 917 e o modelo gerou 3 tokens. |
+| Bonsai 1.7B | O mesmo texto ocupou 2.923 tokens. Com 256 reservados e janela de 4.096, gerou 3 tokens. |
+| Controles e histórico | Ajustar a reserva com o teclado e alternar o tema preservou a entrada. A pergunta seguinte custou 2.939 tokens com o histórico e 111 após limpar a conversa. |
+| Qwen2.5 MHA | Uma entrada completa de 703 tokens foi barrada mesmo com espaço na janela. Na mesma sessão, uma entrada de 110 tokens gerou 2. |
+| Layout | Ambos os controles ficaram dentro da largura útil de 375 px e de 1.280 px, sem rolagem horizontal nessas larguras. |
+| Exportação | O JSON de resultados registrou modelo, contagem, contexto de 4.096 e reserva de 256. O diagnóstico registrou os limites sem os textos sintéticos de controle. |
+| Testes automatizados | Os 34 testes passaram no Node 24. Cobrem as configurações fixadas, os limites de memória, o Worker, as métricas e os avaliadores. O build de produção passou. |
+
+Para reproduzir o caso Qwen3 em uma conversa vazia, o texto sintético pode ser montado com a expressão abaixo. O aplicativo acrescenta a instrução da tarefa **Conversar** e aplica o template da revisão fixada.
+
+```js
+'Responda somente OK. Texto de teste:' + ' teste'.repeat(2798) + '. Responda OK.'
+```
+
+O tokenizador da mesma revisão também foi executado separadamente e confirmou a contagem de 2.923. Nos testes de ciclo de vida, as falhas de dispositivo e a recuperação limitada foram simuladas. Uma geração concluída neste aparelho não estabelece um limite estável para outros equipamentos.
 
 ## Versão 0.3.0: temas, validação e recuperação
 
@@ -127,7 +150,7 @@ A publicação e os controles observados no fallback 2D foram verificados nessa 
 
 Selecionar exemplos e avançar etapas didáticas não executa nem avalia o modelo. O teste dos controles de 3D também não comprova que a cena foi renderizada: WebGL estava desabilitado.
 
-## Verificações ainda pendentes
+## Verificações pendentes ao término da versão 0.3
 
 1. Abrir a página em navegador identificado com WebGL disponível e inspecionar a cena Three.js, animação, pausa, etapas, temas e movimento reduzido. Os prints enviados pelo usuário não cobrem essa inspeção interativa.
 2. Conferir layout em celular e outras larguras, incluindo ausência de rolagem horizontal inesperada.
@@ -141,6 +164,6 @@ Selecionar exemplos e avançar etapas didáticas não executa nem avalia o model
 10. Reproduzir o cenário de falha relatado e verificar em GPU real o encerramento do Worker, a única tentativa automática de recarga, a ausência de repetição automática da geração e a parada caso a recarga também falhe.
 11. Conferir o diagnóstico de uma sessão com geração e falha reais, incluindo fase e contagem de entrada, sem incorporar conteúdo da conversa ao arquivo técnico.
 
-Os resultados de CI, build e navegação comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima. Nenhuma taxa de geração, latência de inferência ou medição de memória foi obtida pelo navegador de validação da equipe. As duas leituras de velocidade e latência disponíveis vieram exclusivamente dos prints do usuário e mantêm as limitações de atribuição registradas na seção da versão 0.3.0.
+Os resultados de CI, build e navegação comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima. Até a versão 0.3, nenhuma taxa de geração, latência de inferência ou medição de memória tinha sido obtida pelo navegador de validação da equipe. As duas leituras de velocidade e latência disponíveis vieram exclusivamente dos prints do usuário e mantêm as limitações de atribuição registradas na seção da versão 0.3.0.
 
 O catálogo solicitado após a primeira publicação está registrado na seção da versão 0.2.0. As evidências de interface da versão 0.1 acima não são estendidas automaticamente ao catálogo novo.

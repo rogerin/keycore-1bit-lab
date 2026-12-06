@@ -6,7 +6,9 @@ import { runInNewContext } from 'node:vm';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { GenerationMetricsTracker } from './metrics.ts';
 import { getModel, type ModelKey } from './models.ts';
-import type { WorkerCommand, WorkerEvent } from '../types.ts';
+import * as contextLimits from './context-limits.ts';
+import type { CapacityHints } from './context-limits.ts';
+import type { ChatMessage, WorkerCommand, WorkerEvent } from '../types.ts';
 
 // Exercise the real Worker message handler with controlled native boundaries.
 // These tests validate lifecycle/recovery behavior, not GPU inference quality.
@@ -23,6 +25,8 @@ function deferred<T>() {
 
 function createWorkerHarness(settings: {
   inputTokens?: number;
+  hints?: CapacityHints;
+  runtimeLimits?: Pick<CapacityHints, 'maxBufferSize' | 'maxStorageBufferBindingSize'>;
   runBehavior?: 'success' | 'reject' | 'hang';
   failWarmup?: boolean;
   failCacheDisposal?: boolean;
@@ -37,6 +41,7 @@ function createWorkerHarness(settings: {
   const heldRun = deferred<void>();
   const errorListeners = new Set<(event: { error: unknown }) => void>();
   const device = {
+    limits: settings.runtimeLimits,
     lost: lost.promise,
     addEventListener: (_type: string, listener: (event: { error: unknown }) => void) => errorListeners.add(listener),
     removeEventListener: (_type: string, listener: (event: { error: unknown }) => void) => errorListeners.delete(listener),
@@ -87,9 +92,13 @@ function createWorkerHarness(settings: {
     input_ids: new FakeTensor(`${prefix}-ids`, count),
     attention_mask: new FakeTensor(`${prefix}-mask`, count),
   });
+  const templateCalls: { messages: ChatMessage[]; options: Record<string, boolean> }[] = [];
   const tokenizer = Object.assign(
     () => makeInputs('warmup', 2),
-    { apply_chat_template: () => makeInputs(`run-${runCount + 1}`, inputTokens) },
+    { apply_chat_template: (messages: ChatMessage[], options: Record<string, boolean>) => {
+      templateCalls.push({ messages, options });
+      return options.return_tensor ? makeInputs(`run-${runCount + 1}`, inputTokens) : Array(inputTokens).fill(0);
+    } },
   );
   const candidate = {
     tokenizer,
@@ -136,7 +145,10 @@ function createWorkerHarness(settings: {
   runInNewContext(compiledWorker, {
     exports: {}, Error, console, performance,
     isSecureContext: true,
-    navigator: { gpu: { requestAdapter: async () => ({ features: { has: () => true }, info: { description: 'Test adapter' } }) } },
+    navigator: {
+      deviceMemory: settings.hints?.deviceMemoryGiB,
+      gpu: { requestAdapter: async () => ({ limits: settings.hints, features: { has: () => true }, info: { description: 'Test adapter' } }) },
+    },
     addEventListener: (_type: string, callback: typeof listener) => { listener = callback; },
     postMessage: (event: WorkerEvent) => {
       events.push(event);
@@ -149,6 +161,7 @@ function createWorkerHarness(settings: {
       if (name === '@huggingface/transformers') return transformers;
       if (name.endsWith('/metrics.ts')) return { GenerationMetricsTracker };
       if (name.endsWith('/models.ts')) return { getModel };
+      if (name.endsWith('/context-limits.ts')) return contextLimits;
       throw new Error(`Unexpected dependency ${name}`);
     },
   }, { filename: 'inference.worker.ts' });
@@ -166,7 +179,7 @@ function createWorkerHarness(settings: {
     });
   }
   return {
-    events, tensors, releaseOrder, send, waitFor,
+    events, tensors, templateCalls, releaseOrder, send, waitFor,
     get generateCalls() { return generateCalls; },
     get pipelineCalls() { return pipelineCalls; },
     get pipelineDisposals() { return pipelineDisposals; },
@@ -177,8 +190,8 @@ function createWorkerHarness(settings: {
       send({ type: 'load', modelKey });
       return waitFor('ready', (event) => event.modelKey === modelKey);
     },
-    generate(requestId: string, modelKey: ModelKey = 'bonsai-1.7b', maxNewTokens = 256) {
-      send({ type: 'generate', modelKey, requestId, messages: [{ role: 'user', content: 'Olá' }], maxNewTokens });
+    generate(requestId: string, modelKey: ModelKey = 'bonsai-1.7b', maxNewTokens = 256, contextLimit = 2048) {
+      send({ type: 'generate', modelKey, requestId, messages: [{ role: 'user', content: 'Olá' }], maxNewTokens, contextLimit });
     },
   };
 }
@@ -247,6 +260,124 @@ test('context validation rejects before OrtRun and leaves the loaded model usabl
   worker.generate('shorter');
   await worker.waitFor('complete', (event) => event.requestId === 'shorter');
   assert.equal(worker.pipelineCalls, 1);
+});
+
+const eligibleHints = { deviceMemoryGiB: 8, maxBufferSize: 1024 ** 3, maxStorageBufferBindingSize: 1024 ** 3 };
+
+test('preview and generation apply the same full chat template and a 4096 window admits 2923 + 256', async () => {
+  const worker = createWorkerHarness({ inputTokens: 2923, hints: eligibleHints });
+  const modelKey = 'qwen3-0.6b';
+  const ready = await worker.load(modelKey);
+  assert.equal(ready.limits.maxContextTokens, 4096);
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 'Responda em português.' },
+    { role: 'user', content: 'Primeira pergunta' },
+    { role: 'assistant', content: 'Primeira resposta' },
+    { role: 'user', content: 'Próxima pergunta' },
+  ];
+  const before = worker.tensors.length;
+  worker.send({ type: 'count', previewId: 'draft', modelKey, messages });
+  const preview = await worker.waitFor('counted');
+  assert.equal(preview.previewId, 'draft');
+  assert.equal(preview.inputTokens, 2923);
+  assert.equal(worker.tensors.length, before);
+  assert.equal(worker.generateCalls, 1); // warmup only
+  const options = { modelKey, messages, maxNewTokens: 256 };
+  worker.send({ type: 'generate', requestId: 'small', contextLimit: 2048, ...options });
+  const error = await worker.waitFor('error');
+  assert.equal(error.code, 'CONTEXT_LIMIT');
+  assert.equal(error.recovery, undefined);
+  worker.send({ type: 'generate', requestId: 'larger', contextLimit: 4096, ...options });
+  const complete = await worker.waitFor('complete');
+  assert.equal(complete.metrics.inputTokens, preview.inputTokens);
+  assert.equal(complete.generation.contextLimit, 4096);
+  assert.equal(complete.generation.maxNewTokens, 256);
+  assert.equal(complete.generation.maxInputTokens, 3840);
+  assert.equal(complete.generation.limits?.maxContextTokens, 4096);
+  assert.equal(worker.templateCalls.length, 3);
+  for (const call of worker.templateCalls) {
+    assert.deepEqual(call.messages, messages);
+    assert.equal(call.options.tokenize, true);
+    assert.equal(call.options.add_generation_prompt, true);
+    assert.equal(call.options.truncation, false);
+    assert.equal(call.options.enable_thinking, false);
+  }
+  assert.equal(worker.generateCalls, 2);
+  // Generation independently counts the actual message even after a valid preview.
+  worker.setInputTokens(3841);
+  worker.send({ type: 'generate', requestId: 'one-over', contextLimit: 4096, ...options });
+  assert.equal((await worker.waitFor('error', event => event.requestId === 'one-over')).inputTokens, 3841);
+  assert.equal(worker.generateCalls, 2);
+  worker.setInputTokens(3840);
+  worker.send({ type: 'generate', requestId: 'exact-boundary', contextLimit: 4096, ...options });
+  await worker.waitFor('complete', event => event.requestId === 'exact-boundary');
+});
+
+test('worker rejects forged limits, fractional and non-finite values before tokenization', async () => {
+  const worker = createWorkerHarness();
+  const ready = await worker.load();
+  assert.equal(ready.limits.maxContextTokens, 2048);
+  const cases = [
+    [4096, 128, 'DEVICE_CONTEXT_LIMIT'], [2047.5, 128, 'DEVICE_CONTEXT_LIMIT'],
+    [255, 1, 'DEVICE_CONTEXT_LIMIT'], [NaN, 64, 'DEVICE_CONTEXT_LIMIT'],
+    [2048, 513, 'OUTPUT_LIMIT'], [256, 256, 'OUTPUT_LIMIT'], [2048, 0, 'OUTPUT_LIMIT'],
+    [2048, 128.5, 'OUTPUT_LIMIT'], [2048, Infinity, 'OUTPUT_LIMIT'],
+  ] as const;
+  for (const [context, output, code] of cases) {
+    const requestId = `invalid-${context}-${output}`;
+    worker.generate(requestId, 'bonsai-1.7b', output, context);
+    const error = await worker.waitFor('error', event => event.requestId === requestId);
+    assert.equal(error.code, code);
+    assert.equal(error.recovery, undefined);
+  }
+  assert.equal(worker.templateCalls.length, 0);
+  assert.equal(worker.generateCalls, 1);
+});
+
+test('ready and worker validation use the smaller actual runtime device limits', async () => {
+  const runtimeLimits = { maxBufferSize: 64 * 1024 ** 2, maxStorageBufferBindingSize: 64 * 1024 ** 2 };
+  const worker = createWorkerHarness({ hints: eligibleHints, runtimeLimits });
+  const modelKey = 'qwen2.5-0.5b';
+  const ready = await worker.load(modelKey);
+  const expected = contextLimits.getContextLimits(getModel(modelKey), { ...eligibleHints, ...runtimeLimits });
+  assert.equal(ready.limits.maxInputTokens, expected.maxInputTokens);
+  assert.ok(expected.maxInputTokens! < 512);
+  worker.setInputTokens(expected.maxInputTokens! + 1);
+  worker.generate('runtime-guard', modelKey);
+  const error = await worker.waitFor('error');
+  assert.equal(error.code, 'MODEL_INPUT_LIMIT');
+  assert.equal(JSON.parse(error.detail!).maxInputTokens, expected.maxInputTokens);
+  assert.equal(worker.generateCalls, 1);
+});
+
+test('insufficient adapter or runtime budget blocks inference without triggering recovery', async () => {
+  const adapter = createWorkerHarness({ hints: { ...eligibleHints, deviceMemoryGiB: 1 } });
+  const runtime = createWorkerHarness({
+    hints: eligibleHints, runtimeLimits: { maxBufferSize: 1024, maxStorageBufferBindingSize: 1024 },
+    destroyDeviceOnDispose: true,
+  });
+  for (const worker of [adapter, runtime]) {
+    worker.send({ type: 'load', modelKey: 'qwen3-0.6b' });
+    const error = await worker.waitFor('error');
+    assert.equal(error.code, 'DEVICE_CONTEXT_LIMIT');
+    assert.equal(error.recovery, undefined);
+    assert.equal(worker.generateCalls, 0);
+    assert.equal(worker.events.some(event => event.type === 'ready'), false);
+  }
+  assert.equal(adapter.pipelineCalls, 0);
+  assert.equal(runtime.pipelineDisposals, 1);
+});
+
+test('invalid previews stay outside generation state and do not dispatch model calls', async () => {
+  const worker = createWorkerHarness();
+  await worker.load();
+  const before = worker.events.length;
+  worker.send({ type: 'count', previewId: 'stale-model', modelKey: 'qwen3-0.6b', messages: [{ role: 'user', content: 'Olá' }] });
+  await worker.waitFor('count-error', event => event.previewId === 'stale-model');
+  worker.send({ type: 'count', previewId: 'invalid', modelKey: 'bonsai-1.7b', messages: [] });
+  await worker.waitFor('count-error', event => event.previewId === 'invalid');
+  assert.deepEqual(worker.events.slice(before).map(event => event.type), ['count-error', 'count-error']);
+  assert.equal(worker.generateCalls, 1);
 });
 
 test('Qwen2.5 prefill guard rejects 513 tokens without truncation or restart and accepts the 512 boundary', async () => {

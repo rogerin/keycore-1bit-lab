@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { version as APP_VERSION } from '../package.json';
 import PipelineScene from './components/PipelineScene';
 import { tasks, benchmarkCases, evaluateOutput } from './lib/tasks';
 import { DEFAULT_MODEL_KEY, getModel, MODELS, type ModelKey, type ModelSpec } from './lib/models';
+import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MAX_NEW_TOKENS, getContextLimits, MIN_CONTEXT_TOKENS, type ContextLimits } from './lib/context-limits';
+import { CONTEXT_SLIDER_STEP, explainContextOverflow } from './lib/context-feedback';
 import type { ChatMessage, Phase, RunResult, TaskMode, WorkerCommand, WorkerEvent } from './types';
 
 const baseStages = [
@@ -24,13 +27,14 @@ const exampleFragments = ['Explique', ' como', ' funciona', ' uma', ' IA', ' loc
 type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; pending?: boolean; failed?: boolean };
 type LogLevel = 'info' | 'warning' | 'error';
 type LogItem = { id: number; time: string; text: string; level: LogLevel };
-type DiagnosticEvent = { at: string; level: LogLevel; message: string; modelKey: ModelKey; workerEpoch: number; code?: string; detail?: string; phase?: Phase; inputTokens?: number };
-type DiagnosticMetadata = Partial<Pick<DiagnosticEvent, 'level' | 'code' | 'detail' | 'phase' | 'modelKey' | 'inputTokens'>>;
+type DiagnosticEvent = { at: string; level: LogLevel; message: string; modelKey: ModelKey; workerEpoch: number; code?: string; detail?: string; phase?: Phase; inputTokens?: number; contextLimit?: number; maxNewTokens?: number };
+type DiagnosticMetadata = Partial<Pick<DiagnosticEvent, 'level' | 'code' | 'detail' | 'phase' | 'modelKey' | 'inputTokens' | 'contextLimit' | 'maxNewTokens'>>;
 type RecoveryPlan = { modelKey: ModelKey; origin: 'automatic' | 'manual'; stage: 'checking' | 'loading' };
 type ActiveRun = Pick<RunResult, 'id' | 'input' | 'mode' | 'model' | 'messages' | 'generation' | 'visualizationEnabled' | 'caseId'>;
 type Theme = 'light' | 'dark';
 const THEME_STORAGE_KEY = 'keycore-ia-lab-theme';
-const APP_VERSION = '0.3.0';
+type CountRequest = { previewId: string; messages: ChatMessage[]; modelKey: ModelKey };
+type CountResult = { request: CountRequest; event: Extract<WorkerEvent, { type: 'counted' | 'count-error' }> };
 
 function savedTheme(): Theme {
   try {
@@ -97,7 +101,12 @@ export default function App() {
   const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [visualizationEnabled, setVisualizationEnabled] = useState(true);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [maxTokens, setMaxTokens] = useState(256);
+  const [requestedContext, setRequestedContext] = useState(DEFAULT_CONTEXT_TOKENS);
+  const [requestedOutput, setRequestedOutput] = useState(DEFAULT_MAX_NEW_TOKENS);
+  const [loadedLimits, setLoadedLimits] = useState<ContextLimits | null>(null);
+  const [countResult, setCountResult] = useState<CountResult | null>(null);
+  const [history, setHistory] = useState<ChatMessage[]>([]);
+  const countRequestRef = useRef<CountRequest | null>(null);
   const [selectedCase, setSelectedCase] = useState('');
   const [showDetails, setShowDetails] = useState(false);
   const workerRef = useRef<Worker | null>(null);
@@ -115,7 +124,6 @@ export default function App() {
   const loadedKeyRef = useRef<ModelKey | null>(null);
   const loadingKeyRef = useRef<ModelKey | null>(null);
   const modelLoadsRef = useRef<Array<{ model: RunResult['model']; loadMs: number; loadedAt: string }>>([]);
-  const historyRef = useRef<ChatMessage[]>([]);
   const chatEnd = useRef<HTMLDivElement>(null);
   const logId = useRef(0);
   const reducedMotion = useRef(typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -149,6 +157,14 @@ export default function App() {
       if (workerRef.current !== worker) return;
       if ('requestId' in event && event.requestId && event.requestId !== activeRef.current?.id) return;
       switch (event.type) {
+        case 'counted':
+        case 'count-error': {
+          const request = countRequestRef.current;
+          if (request && request.previewId === event.previewId && request.modelKey === event.modelKey) {
+            setCountResult({ request, event });
+          }
+          break;
+        }
         case 'capability':
           setCapability(event);
           addLog(event.supported ? `Validador: WebGPU disponível; FP16 ${event.shaderF16 ? 'disponível' : 'indisponível'}.` : event.reason || 'Validador: WebGPU indisponível neste navegador.', { level: event.supported ? 'info' : 'warning', code: event.supported ? 'GPU_CAPABILITY_OK' : 'GPU_UNAVAILABLE' });
@@ -170,7 +186,7 @@ export default function App() {
           phaseRef.current = 'ready';
           const info: RunResult['model'] = { key: event.modelKey, id: event.modelId, revision: event.revision, runtimeVersion: event.runtimeVersion, dtype: event.dtype };
           modelRef.current = info; loadedKeyRef.current = event.modelKey; loadingKeyRef.current = null;
-          setModel(info); setLoadedKey(event.modelKey); setLoading(false); setPhase('ready'); setLoadMs(event.loadMs);
+          setModel(info); setLoadedKey(event.modelKey); setLoadedLimits(event.limits); setLoading(false); setPhase('ready'); setLoadMs(event.loadMs);
           recoveryPlanRef.current = null;
           setRecoveryNeeded(false); setRecoveryStage('idle'); setError(''); setErrorDetail(null);
           modelLoadsRef.current.push({ model: info, loadMs: event.loadMs, loadedAt: new Date().toISOString() });
@@ -190,9 +206,9 @@ export default function App() {
           if (!active) break;
           setChat(previous => previous.map(item => item.id === event.requestId ? { ...item, content: event.text, pending: false } : item));
           setLive({ count: event.metrics.outputTokens, ttft: event.metrics.ttftMs, tps: event.metrics.decodeTps, elapsed: event.metrics.totalMs });
-          setRuns(previous => [{ ...active, output: event.text, metrics: event.metrics, stopped: event.stopped }, ...previous].slice(0, 100));
+          setRuns(previous => [{ ...active, generation: event.generation, output: event.text, metrics: event.metrics, stopped: event.stopped }, ...previous].slice(0, 100));
           setSelectedRunId(event.requestId);
-          if (active.mode === 'chat' && event.text) historyRef.current.push({ role: 'user', content: active.input }, { role: 'assistant', content: event.text });
+          if (active.mode === 'chat' && event.text) setHistory(previous => [...previous, { role: 'user', content: active.input }, { role: 'assistant', content: event.text }]);
           setBusy(false); setPhase(event.stopped ? 'stopped' : 'complete');
           if (!event.stopped) automaticRecoveryUsedRef.current = false;
           addLog(`${event.stopped ? 'Interrompido' : 'Concluído'}: ${event.metrics.outputTokens} tokens gerados em ${number(event.metrics.totalMs / 1000)} s.`);
@@ -211,7 +227,7 @@ export default function App() {
             setInput(previous => previous || failedRun.input);
           }
           setChat(previous => previous.map(item => item.pending ? { ...item, pending: false, failed: true, content: item.content || 'A geração não foi concluída. Veja o diagnóstico nos eventos.' } : item));
-          addLog(event.message, { level: 'error', code: event.code ?? 'RUNTIME_ERROR', detail: event.detail, phase: event.phase, modelKey: event.modelKey, inputTokens: event.inputTokens });
+          addLog(event.message, { level: 'error', code: event.code ?? 'RUNTIME_ERROR', detail: event.detail, phase: event.phase, modelKey: event.modelKey, inputTokens: event.inputTokens, contextLimit: failedRun?.generation.contextLimit, maxNewTokens: failedRun?.generation.maxNewTokens });
           activeRef.current = null;
           if (event.recovery === 'reload-worker') {
             if (!automaticRecoveryUsedRef.current) beginRecovery('automatic', selectedKeyRef.current);
@@ -260,6 +276,38 @@ export default function App() {
   const task = tasks.find(item => item.id === mode)!;
   const selectedModel = getModel(selectedKey);
   const loaded = loadedKey === selectedKey;
+  const limits = loaded && loadedLimits ? loadedLimits : getContextLimits(selectedModel, capability?.hints);
+  const contextLimit = Math.min(requestedContext, limits.maxContextTokens);
+  const outputCeiling = Math.max(0, Math.min(limits.maxOutputTokens, contextLimit - 1));
+  const maxNewTokens = Math.min(requestedOutput, outputCeiling);
+  const maxInputTokens = Math.min(limits.maxInputTokens ?? contextLimit, contextLimit - maxNewTokens);
+  const text = input.trim();
+  const messages = useMemo<ChatMessage[]>(() => [
+    { role: 'system', content: task.systemPrompt },
+    ...(mode === 'chat' ? history : []),
+    { role: 'user', content: text },
+  ], [task.systemPrompt, mode, history, text]);
+
+  useEffect(() => {
+    setCountResult(null);
+    if (!loaded || busy || !text) return;
+    const request = { previewId: crypto.randomUUID(), modelKey: selectedKey, messages };
+    countRequestRef.current = request;
+    const timer = window.setTimeout(() => send({ type: 'count', ...request }), 160);
+    return () => {
+      window.clearTimeout(timer);
+      countRequestRef.current = null;
+    };
+  }, [loaded, busy, text, selectedKey, messages, workerEpoch, send]);
+
+  // Match the exact draft even between render and effect cleanup, when an old
+  // count can arrive after the user has already edited the message or history.
+  const preview = loaded && countResult?.request.messages === messages && countResult.request.modelKey === selectedKey
+    ? countResult.event : null;
+  const inputTokens = preview?.type === 'counted' ? preview.inputTokens : null;
+  const remaining = inputTokens === null ? null : contextLimit - maxNewTokens - inputTokens;
+  const exceedsPrefill = inputTokens !== null && limits.maxInputTokens !== undefined && inputTokens > limits.maxInputTokens;
+  const canSubmit = loaded && !busy && !!text && maxNewTokens > 0 && inputTokens !== null && inputTokens <= maxInputTokens;
   const weightsLabel = selectedModel.dtype === 'q1' ? 'Pesos de 1 bit' : 'Pesos de 4 bits';
   const stages = baseStages.map((stage, index) => index === 3 ? {
     ...stage,
@@ -279,6 +327,8 @@ export default function App() {
     if (capability === null) return 'Verificando compatibilidade com a GPU…';
     if (!capability.supported) return 'Execução indisponível: este navegador não disponibilizou WebGPU.';
     if (spec.requiresShaderF16 && !capability.shaderF16) return 'Este modelo requer shader-f16, indisponível nesta GPU.';
+    const profile = getContextLimits(spec, capability.hints);
+    if (profile.maxContextTokens < MIN_CONTEXT_TOKENS) return `${profile.reason} Tente outro modelo ou um aparelho com mais memória.`;
     return '';
   }
   function retireWorker() {
@@ -306,7 +356,7 @@ export default function App() {
     beginRecovery('manual', selectedKeyRef.current);
   }
   function resetConversationView() {
-    historyRef.current = []; setChat([]); setTokens([]); setSelectedRunId(null);
+    setHistory([]); setChat([]); setTokens([]); setSelectedRunId(null);
     setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
   }
   function selectModel(key: ModelKey, disposePrevious = true) {
@@ -319,6 +369,7 @@ export default function App() {
     automaticRecoveryUsedRef.current = false;
     const previousLoaded = loadedKeyRef.current;
     selectedKeyRef.current = key; loadedKeyRef.current = null;
+    setRequestedContext(DEFAULT_CONTEXT_TOKENS); setRequestedOutput(DEFAULT_MAX_NEW_TOKENS);
     setSelectedKey(key); setLoadedKey(null); setLoadMs(null); setError(''); setErrorDetail(null);
     setProgress({ loaded: 0, total: 0, file: '' }); resetConversationView();
     const info = metadataFor(getModel(key)); modelRef.current = info; setModel(info);
@@ -351,27 +402,26 @@ export default function App() {
   }
   function changeTask(value: TaskMode) {
     if (busy) return;
-    setMode(value); setSelectedCase(''); setInput(''); setChat([]); historyRef.current = [];
+    setMode(value); setSelectedCase(''); setInput(''); setChat([]); setHistory([]);
     setSelectedRunId(null); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 }); setTokens([]);
     send({ type: 'reset' });
   }
   function submit() {
-    const text = input.trim();
-    if (!text || !loaded || busy || loadingKeyRef.current || activeRef.current || loadedKeyRef.current !== selectedKeyRef.current || text.length > 12000) return;
+    if (!canSubmit || loadingKeyRef.current || activeRef.current || loadedKeyRef.current !== selectedKeyRef.current) return;
     const requestId = crypto.randomUUID();
-    const messages: ChatMessage[] = [{ role: 'system', content: task.systemPrompt }, ...(mode === 'chat' ? historyRef.current : []), { role: 'user', content: text }];
-    activeRef.current = { id: requestId, input: text, mode, model: { ...modelRef.current }, messages, generation: { maxNewTokens: maxTokens, doSample: false, contextLimit: 2048, maxInputTokens: selectedModel.maxInputTokens, enableThinking: selectedModel.enableThinking ?? false }, visualizationEnabled, caseId: benchmarkCases.find(item => item.mode === mode && item.input === text)?.id ?? null };
+    activeRef.current = { id: requestId, input: text, mode, model: { ...modelRef.current }, messages, generation: { maxNewTokens, doSample: false, contextLimit, maxInputTokens, limits, enableThinking: selectedModel.enableThinking ?? false }, visualizationEnabled, caseId: benchmarkCases.find(item => item.mode === mode && item.input === text)?.id ?? null };
     attemptsRef.current += 1;
     setSelectedRunId(null);
     setBusy(true); setError(''); setErrorDetail(null); setTokens([]); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
     setDidactic(false); setPlaying(false); setInput('');
     setChat(previous => [...(mode === 'chat' ? previous : []), { id: `${requestId}-user`, role: 'user', content: text }, { id: requestId, role: 'assistant', content: '', pending: true }]);
-    addLog('Mensagem enviada ao Worker local.');
-    send({ type: 'generate', modelKey: selectedKeyRef.current, requestId, messages, maxNewTokens: maxTokens });
+    addLog(`Envio local com ${number(inputTokens)} tokens de entrada e ${number(maxNewTokens)} de saída reservada para um contexto de ${number(contextLimit)}.`,
+      { code: 'GENERATION_SUBMITTED', inputTokens: inputTokens ?? undefined, maxNewTokens, contextLimit });
+    send({ type: 'generate', modelKey: selectedKeyRef.current, requestId, messages, contextLimit, maxNewTokens });
   }
   function clearChat() {
     if (busy || loading) return;
-    historyRef.current = []; setChat([]); setTokens([]); setError(''); setErrorDetail(null); send({ type: 'reset' });
+    setHistory([]); setChat([]); setTokens([]); setError(''); setErrorDetail(null); send({ type: 'reset' });
     setSelectedRunId(null); setLive({ count: 0, ttft: null, tps: null, elapsed: 0 });
     setPhase(loaded ? 'ready' : 'idle'); addLog('Conversa limpa. O próximo contexto começa vazio.');
   }
@@ -390,9 +440,9 @@ export default function App() {
     exportJson(`keycore-ia-diagnostico-${at.replace(/[:.]/g, '-')}.json`, {
       schemaVersion: 1, appVersion: APP_VERSION, exportedAt: at,
       runtime: { name: 'Transformers.js', version: model.runtimeVersion, backend: 'webgpu', workerEpoch: workerGenerationRef.current },
-      selectedModel: { ...metadataFor(selectedModel), contextLimit: 2048, maxInputTokens: selectedModel.maxInputTokens ?? null },
+      selectedModel: { ...metadataFor(selectedModel), contextLimit, maxNewTokens, maxInputTokens, limits },
       loadedModel: loadedKeyRef.current ? modelRef.current : null,
-      capability: capability ? { supported: capability.supported, shaderF16: capability.shaderF16, adapter: capability.adapter, reason: capability.reason } : null,
+      capability: capability ? { supported: capability.supported, shaderF16: capability.shaderF16, adapter: capability.adapter, reason: capability.reason, hints: capability.hints } : null,
       environment: { userAgent: navigator.userAgent, secureContext: window.isSecureContext },
       state: { phase, loading, busy, recoveryNeeded, recoveryStage },
       recovery: { automaticAttemptsPerIncident: 1, automaticAttemptUsed: automaticRecoveryUsedRef.current, pendingModelKey: recoveryPlanRef.current?.modelKey ?? null },
@@ -526,10 +576,42 @@ export default function App() {
           </div>
           <form className="composer" onSubmit={event => { event.preventDefault(); submit(); }}>
             <label htmlFor="prompt" className="sr-only">Mensagem para o modelo</label>
-            <textarea id="prompt" value={input} maxLength={12000} disabled={busy} placeholder={loaded ? 'Escreva sua mensagem…' : 'Prepare sua mensagem. Depois, carregue um modelo para começar.'} onChange={event => { setInput(event.target.value); setSelectedCase(''); }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
-            <div className="composer-bottom"><span>{busy ? 'Geração local em andamento' : 'Ctrl / ⌘ + Enter para enviar'}</span>{busy ? <button type="button" className="send-button stop" onClick={() => send({ type: 'stop' })}><Icon name="stop" size={16} />Interromper</button> : <button type="submit" className="send-button" disabled={!loaded || !input.trim()} aria-label="Gerar resposta">Gerar <Icon name="arrow" size={16} /></button>}</div>
+            <textarea id="prompt" value={input} aria-describedby="token-balance" disabled={busy} placeholder={loaded ? 'Escreva sua mensagem…' : 'Prepare sua mensagem. Depois, carregue um modelo para começar.'} onChange={event => { setInput(event.target.value); setSelectedCase(''); }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); } }} />
+            <fieldset className="token-controls" disabled={busy || !contextLimit}>
+              <legend>Limites de geração em tokens</legend>
+              <div className="token-sliders">
+                <div>
+                  <div className="slider-heading"><label htmlFor="context-limit">Contexto total</label><strong>{number(contextLimit)}</strong></div>
+                  <input id="context-limit" type="range" min={Math.min(MIN_CONTEXT_TOKENS, limits.maxContextTokens)} max={limits.maxContextTokens} step={CONTEXT_SLIDER_STEP} value={contextLimit} onChange={event => setRequestedContext(event.currentTarget.valueAsNumber)} aria-valuetext={`${number(contextLimit)} tokens de contexto`} aria-describedby="token-ceiling token-balance" />
+                </div>
+                <div>
+                  <div className="slider-heading"><label htmlFor="output-limit">Reserva de saída</label><strong>{number(maxNewTokens)}</strong></div>
+                  <input id="output-limit" type="range" min={Math.min(1, outputCeiling)} max={outputCeiling} value={maxNewTokens} onChange={event => setRequestedOutput(event.currentTarget.valueAsNumber)} aria-valuetext={`${number(maxNewTokens)} tokens de saída`} aria-describedby="token-balance" />
+                </div>
+              </div>
+              <p id="token-balance" className={`token-balance${exceedsPrefill || (remaining !== null && remaining < 0) || preview?.type === 'count-error' ? ' over-limit' : ''}`} role="status">
+                {busy ? 'Geração em andamento com os limites selecionados.'
+                  : !limits.maxContextTokens ? `${limits.reason} Tente outro modelo ou um aparelho com mais memória.`
+                  : !loaded ? 'Carregue o modelo para contar os tokens da sua entrada.'
+                  : !text ? 'Escreva para contar a mensagem, as instruções, o histórico e o template do modelo.'
+                  : preview?.type === 'count-error' ? preview.message
+                  : inputTokens === null ? 'Contando os tokens da entrada completa…'
+                  : <><strong>{number(inputTokens)} de entrada + {number(maxNewTokens)} de saída = {number(inputTokens + maxNewTokens)} tokens.</strong>{' '}
+                    {exceedsPrefill ? `A entrada excede o teto de ${number(limits.maxInputTokens)} tokens. Encurte a conversa ou troque de modelo.`
+                      : remaining !== null && remaining < 0 ? explainContextOverflow(inputTokens, maxNewTokens, contextLimit, limits.maxContextTokens)
+                      : `Restam ${number(remaining)} tokens no contexto.`}</>}
+              </p>
+              {selectedModel.maxInputTokens && contextLimit > 0 && <p className="token-policy">O Qwen2.5 processa toda a entrada de uma vez e pode esgotar a memória da GPU. A proteção limita a entrada completa a {number(limits.maxInputTokens)} tokens, mesmo ao aumentar o contexto.</p>}
+              {contextLimit > DEFAULT_CONTEXT_TOKENS && <p className="token-warning">Contexto experimental. A memória disponível pode variar e a geração pode falhar.</p>}
+              <details className="token-policy">
+                <summary id="token-ceiling">Teto {loaded ? 'desta sessão' : 'estimado'} de {number(limits.maxContextTokens)} tokens</summary>
+                <p>{limits.reason} A configuração de {selectedModel.name} admite até {number(limits.modelContextTokens)} tokens.</p>
+                <p>A entrada inclui as instruções, o histórico da conversa, a mensagem e o template do modelo. A reserva limita quantos tokens podem ser gerados.</p>
+              </details>
+            </fieldset>
+            <div className="composer-bottom"><span>{busy ? 'Geração local em andamento' : 'Ctrl / ⌘ + Enter para enviar'}</span>{busy ? <button type="button" className="send-button stop" onClick={() => send({ type: 'stop' })}><Icon name="stop" size={16} />Interromper</button> : <button type="submit" className="send-button" disabled={!canSubmit} aria-label="Gerar resposta">Gerar <Icon name="arrow" size={16} /></button>}</div>
           </form>
-          <p className="session-note">A conversa fica apenas nesta sessão. Os downloads iniciais usam a rede.{selectedModel.maxInputTokens && <span className="model-input-limit">Entrada total de até {selectedModel.maxInputTokens} tokens, incluindo instruções e histórico.</span>}</p>
+          <p className="session-note">A conversa fica apenas nesta sessão. Os downloads iniciais usam a rede.</p>
         </section>
 
         <section id="pipeline" className="panel pipeline-panel" aria-labelledby="pipeline-title">
@@ -563,7 +645,24 @@ export default function App() {
           <section className="panel events-panel"><div className="minor-heading"><h3>Validador e eventos</h3><button className="diagnostic-export" onClick={exportDiagnostics}><Icon name="download" size={14} />Exportar diagnóstico</button></div><ol>{logs.length ? logs.slice(0, 5).map(log => <li key={log.id} className={`event-${log.level}`}><time>{log.time}</time><span>{log.text}</span></li>) : <li><span>Aguardando o primeiro evento.</span></li>}</ol></section>
         </div>
         <button className="advanced-toggle" aria-expanded={showDetails} onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Ocultar' : 'Ver'} detalhes técnicos e limites <span aria-hidden="true">{showDetails ? '−' : '+'}</span></button>
-        {showDetails && <section className="advanced-panel"><div><h3>Modelo selecionado e execução</h3><dl><dt>Modelo</dt><dd>{model.id}</dd><dt>Revisão</dt><dd>{model.revision.slice(0, 12)}</dd><dt>Motor</dt><dd>Transformers.js {model.runtimeVersion} · WebGPU · {model.dtype}</dd><dt>Estado</dt><dd>{loaded ? 'Carregado na memória' : loading ? 'Carregando arquivos e inicializando' : 'Selecionado, ainda não carregado'}</dd><dt>Carregamento total</dt><dd>{loadMs === null ? 'Ainda não medido' : `${number(loadMs / 1000)} s (inclui inicialização)`}</dd><dt>Teto de entrada</dt><dd>{selectedModel.maxInputTokens ? `${selectedModel.maxInputTokens} tokens, incluindo instruções e histórico` : 'Contexto disponível após reservar a saída'}</dd><dt>Tokens de entrada</dt><dd>{last?.metrics.inputTokens ?? 'Disponível ao concluir uma geração'}</dd><dt>RAM / VRAM total</dt><dd>Medição indisponível nesta PoC</dd></dl></div><div><h3>Geração e interpretação</h3><label className="token-limit">Limite de saída<select value={maxTokens} disabled={busy} onChange={event => setMaxTokens(Number(event.target.value))}><option value={128}>128 tokens</option><option value={256}>256 tokens</option><option value={512}>512 tokens</option></select></label><p>Contexto limitado a 2.048 tokens, incluindo entrada e limite de saída. A velocidade usa (N − 1) dividido pelo intervalo entre o primeiro e o último token. O modo thinking fica desativado nos modelos que oferecem essa opção.</p><p>Um modelo fica ativo por vez. O cache do navegador pode guardar arquivos de vários modelos, mas carregar e liberar a memória são operações separadas. Reabrir toda a aplicação offline ainda não é uma capacidade validada.</p></div></section>}
+        {showDetails && <section className="advanced-panel">
+          <div><h3>Modelo selecionado e execução</h3><dl>
+            <dt>Modelo</dt><dd>{model.id}</dd>
+            <dt>Revisão</dt><dd>{model.revision.slice(0, 12)}</dd>
+            <dt>Motor</dt><dd>Transformers.js {model.runtimeVersion} · WebGPU · {model.dtype}</dd>
+            <dt>Estado</dt><dd>{loaded ? 'Carregado na memória' : loading ? 'Carregando arquivos e inicializando' : 'Selecionado, ainda não carregado'}</dd>
+            <dt>Carregamento total</dt><dd>{loadMs === null ? 'Ainda não medido' : `${number(loadMs / 1000)} s (inclui inicialização)`}</dd>
+            <dt>Contexto selecionado</dt><dd>{number(contextLimit)} tokens, com {number(maxNewTokens)} reservados para a saída</dd>
+            <dt>Teto de entrada</dt><dd>{number(maxInputTokens)} tokens com os ajustes atuais</dd>
+            <dt>Orçamento de memória</dt><dd>{number(limits.kvBudgetBytes / 2 ** 20)} MiB estimados para cache KV e atenção</dd>
+            <dt>RAM / VRAM livre</dt><dd>Medição indisponível nesta PoC</dd>
+          </dl></div>
+          <div><h3>Geração e interpretação</h3>
+            {last && <p>Na execução exibida, o Worker contou {number(last.metrics.inputTokens)} tokens de entrada e gerou {number(last.metrics.outputTokens)}. O contexto era de {number(last.generation.contextLimit)} tokens e a reserva de saída era de {number(last.generation.maxNewTokens)}.</p>}
+            <p>A velocidade usa (N − 1) dividido pelo intervalo entre o primeiro e o último token. O modo thinking fica desativado nos modelos que oferecem essa opção.</p>
+            <p>Um modelo fica ativo por vez. O cache do navegador pode guardar arquivos de vários modelos, mas carregar e liberar a memória são operações separadas. Reabrir toda a aplicação offline ainda não é uma capacidade validada.</p>
+          </div>
+        </section>}
       </section>
     </main>
 

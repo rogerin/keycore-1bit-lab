@@ -94,7 +94,7 @@ O catálogo define `maxInputTokens?: number`, com o valor 512 apenas para `qwen2
 
 O motivo é o contrato do grafo: logits FLOAT com formato `[batch, sequence_length, 151936]`, sem entrada `num_logits_to_keep`. Para batch 1, 512 tokens correspondem a `512 × 151936 × 4 = 311164928` bytes de um tensor de logits, aproximadamente 311 MB decimais. Com 1.536 tokens, o mesmo cálculo chega a aproximadamente 933 MB.
 
-**Esse limite é uma guarda conservadora de alocação da PoC, não uma quantidade de RAM segura medida.** A conta exclui os demais recursos da execução. A matriz dos três grafos, as revisões fixadas e a metodologia da inspeção estão em [MODELOS.md](MODELOS.md#entrada-prefill-e-proteção-de-alocação-na-versão-03). O limite geral de entrada mais reserva de saída permanece em 2.048 tokens.
+**Esse limite é uma guarda conservadora de alocação da PoC, não uma quantidade de RAM segura medida.** A conta exclui os demais recursos da execução. A matriz dos três grafos, as revisões fixadas e a metodologia da inspeção estão em [MODELOS.md](MODELOS.md#entrada-prefill-e-proteção-de-alocação-na-versão-03). Na versão 0.3, o contexto geral era de 2.048 tokens. A partir da 0.4, a janela e a reserva de saída são ajustáveis. A guarda de prefill do Qwen2.5 continua aplicada e pode diminuir conforme o orçamento do aparelho.
 
 ## Fatos confirmados e hipóteses ainda abertas
 

@@ -9,21 +9,20 @@ import {
 } from '@huggingface/transformers';
 import { GenerationMetricsTracker } from '../lib/metrics.ts';
 import { getModel, type ModelKey, type ModelSpec } from '../lib/models.ts';
-import type { ChatMessage, Phase, WorkerCommand, WorkerEvent } from '../types.ts';
-
-export const MAX_CONTEXT_TOKENS = 2048;
-export const DEFAULT_MAX_NEW_TOKENS = 256;
-export const MAX_NEW_TOKENS = 512;
+import { getContextLimits, MIN_CONTEXT_TOKENS, type CapacityHints, type ContextLimits } from '../lib/context-limits.ts';
+import type { ChatMessage, Phase, RunResult, WorkerCommand, WorkerEvent } from '../types.ts';
 
 // Use a local Worker interface so this module does not add WebWorker globals to
 // the React project's DOM type environment.
 type WorkerScope = {
   isSecureContext: boolean;
   navigator: {
+    deviceMemory?: number;
     gpu?: {
       requestAdapter: () => Promise<{
         info?: { vendor?: string; architecture?: string; description?: string; device?: string };
         features: { has: (name: string) => boolean };
+        limits?: BufferLimits;
       } | null>;
     };
   };
@@ -58,11 +57,13 @@ if (env.backends.onnx.wasm) {
 
 let generator: TextGenerationPipeline | null = null;
 let loadedModel: ModelSpec | null = null;
+let loadedLimits: ContextLimits | null = null;
 let loadingModelKey: ModelKey | null = null;
 let loadTask: Promise<void> | null = null;
 let disposeTask: Promise<void> | null = null;
 let lastLoadMs = 0;
-let activeRun: { requestId: string; stopRequested: boolean; inputTokens: number | null; outputTokens: number } | null = null;
+type ActiveGeneration = { requestId: string; stopRequested: boolean; inputTokens: number | null; outputTokens: number; generation?: RunResult['generation'] };
+let activeRun: ActiveGeneration | null = null;
 let deferredAction: 'reset' | 'dispose' | null = null;
 const stoppingCriteria = new InterruptableStoppingCriteria();
 let currentPhase: Phase = 'idle';
@@ -73,6 +74,7 @@ type RuntimeFailure = {
   model: ModelSpec | null;
   inputTokens: number | null;
   outputTokens: number;
+  generation?: RunResult['generation'];
   cleanupErrors: string[];
   pendingNativeCall: boolean;
 };
@@ -82,7 +84,9 @@ let retiredPipeline: TextGenerationPipeline | null = null;
 const releasedPipelines = new WeakSet<TextGenerationPipeline>();
 type DeviceWatch = { subscribe: (listener: (error: unknown) => void) => () => void; stop: () => void };
 let deviceWatch: DeviceWatch | null = null;
+type BufferLimits = Pick<CapacityHints, 'maxBufferSize' | 'maxStorageBufferBindingSize'>;
 type RuntimeDevice = {
+  limits?: BufferLimits;
   lost: Promise<{ reason?: string; message?: string }>;
   addEventListener?: (type: 'uncapturederror', listener: (event: { error?: unknown }) => void) => void;
   removeEventListener?: (type: 'uncapturederror', listener: (event: { error?: unknown }) => void) => void;
@@ -135,12 +139,14 @@ function invalidateRuntime(error: unknown, code: string, model: ModelSpec | null
       error, code, model, phase: currentPhase,
       inputTokens: activeRun?.inputTokens ?? null,
       outputTokens: activeRun?.outputTokens ?? 0,
+      generation: activeRun?.generation,
       cleanupErrors: [], pendingNativeCall: false,
     };
   }
   retiredPipeline ??= generator;
   generator = null;
   loadedModel = null;
+  loadedLimits = null;
   lastLoadMs = 0;
   deferredAction = null;
   stoppingCriteria.interrupt();
@@ -161,6 +167,7 @@ function reportRecovery(requestId?: string) {
     phase: fault.phase,
     inputTokens: fault.inputTokens,
     outputTokens: fault.outputTokens,
+    generation: fault.generation,
     model: fault.model ? {
       key: fault.model.key, id: fault.model.modelId,
       revision: fault.model.revision, dtype: fault.model.dtype, maxInputTokens: fault.model.maxInputTokens,
@@ -200,7 +207,7 @@ async function releaseFailedPipeline(candidate: TextGenerationPipeline | null, p
 async function observeRuntimeDevice(model: ModelSpec) {
   const flags = env.backends.onnx.webgpu as unknown as { device?: RuntimeDevice | Promise<RuntimeDevice> } | undefined;
   const device = await flags?.device;
-  if (!device?.lost) return;
+  if (!device?.lost) return device?.limits;
   stopWatchingDevice();
   let stopped = false;
   const failureListeners = new Set<(error: unknown) => void>();
@@ -226,6 +233,7 @@ async function observeRuntimeDevice(model: ModelSpec) {
   void device.lost.then((info) => {
     fail(new Error(`WebGPU device lost: ${info.reason || 'unknown'}. ${info.message || ''}`), 'GPU_DEVICE_LOST');
   }, (error: unknown) => fail(error, 'GPU_DEVICE_LOST'));
+  return device.limits;
 }
 
 function createRunResources(): RunResources {
@@ -254,7 +262,7 @@ async function executeModel(candidate: TextGenerationPipeline, options: Paramete
   }
 }
 
-async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean }> {
+async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean; hints?: CapacityHints }> {
   try {
     if (!scope.isSecureContext) {
       throw new Error('WebGPU requer HTTPS ou localhost. Abra a versão publicada em HTTPS.');
@@ -268,8 +276,13 @@ async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean }
       ? [info.vendor, info.architecture, info.description].filter(Boolean).join(' · ')
       : '';
     const shaderF16 = adapter.features.has('shader-f16');
-    post({ type: 'capability', supported: true, shaderF16, adapter: description || 'Adaptador WebGPU disponível' });
-    return { supported: true, shaderF16 };
+    const hints: CapacityHints = {
+      deviceMemoryGiB: scope.navigator.deviceMemory,
+      maxBufferSize: adapter.limits?.maxBufferSize,
+      maxStorageBufferBindingSize: adapter.limits?.maxStorageBufferBindingSize,
+    };
+    post({ type: 'capability', supported: true, shaderF16, hints, adapter: description || 'Adaptador WebGPU disponível' });
+    return { supported: true, shaderF16, hints };
   } catch (error) {
     post({ type: 'capability', supported: false, shaderF16: false, reason: errorMessage(error) });
     return { supported: false, shaderF16: false };
@@ -277,7 +290,7 @@ async function checkWebGpu(): Promise<{ supported: boolean; shaderF16: boolean }
 }
 
 function announceReady() {
-  if (!generator || !loadedModel) return;
+  if (!generator || !loadedModel || !loadedLimits) return;
   post({
     type: 'ready',
     modelKey: loadedModel.key,
@@ -286,6 +299,7 @@ function announceReady() {
     revision: loadedModel.revision,
     runtimeVersion: env.version,
     dtype: loadedModel.dtype,
+    limits: loadedLimits,
   });
   phase('ready', `${loadedModel.name} pronto. A próxima resposta será calculada neste dispositivo.`);
 }
@@ -369,6 +383,7 @@ async function loadModel(modelKey: ModelKey) {
   stopWatchingDevice();
   generator = null;
   loadedModel = null;
+  loadedLimits = null;
   loadingModelKey = modelKey;
   lastLoadMs = 0;
 
@@ -392,6 +407,10 @@ async function loadModel(modelKey: ModelKey) {
     if (model.requiresShaderF16 && !capability.shaderF16) {
       throw new Error(`${model.name} usa q4f16 e requer o recurso shader-f16. Esta GPU não o disponibiliza. Escolha Bonsai 1.7B (q1) ou use outro dispositivo compatível.`);
     }
+    const adapterLimits = getContextLimits(model, capability.hints);
+    if (adapterLimits.maxContextTokens < MIN_CONTEXT_TOKENS) {
+      throw new RequestValidationError(adapterLimits.reason, 'DEVICE_CONTEXT_LIMIT', { modelKey, limits: adapterLimits });
+    }
     const startedAt = performance.now();
     let candidate: TextGenerationPipeline | null = null;
     const warmResources = createRunResources();
@@ -407,16 +426,31 @@ async function loadModel(modelKey: ModelKey) {
           }
         },
       });
-      await observeRuntimeDevice(model);
+      const deviceLimits = await observeRuntimeDevice(model);
+      // ORT's requested GPUDevice can expose smaller limits than its adapter.
+      const limits = getContextLimits(model, {
+        ...capability.hints,
+        maxBufferSize: deviceLimits?.maxBufferSize ?? capability.hints?.maxBufferSize,
+        maxStorageBufferBindingSize: deviceLimits?.maxStorageBufferBindingSize ?? capability.hints?.maxStorageBufferBindingSize,
+      });
+      if (limits.maxContextTokens < MIN_CONTEXT_TOKENS) {
+        stopWatchingDevice();
+        const unsupported = candidate;
+        candidate = null;
+        await unsupported.dispose();
+        throw new RequestValidationError('O dispositivo usado pelo motor não comporta o contexto mínimo deste modelo.', 'DEVICE_CONTEXT_LIMIT', { modelKey, limits });
+      }
       phase('initializing', 'Inicializando a sessão WebGPU e aquecendo os kernels com um token.');
       await warmUp(candidate, model, warmResources);
       throwIfRuntimeFailed();
       generator = candidate;
       loadedModel = model;
+      loadedLimits = limits;
       candidate = null;
       lastLoadMs = performance.now() - startedAt;
       if (deferredAction !== 'dispose') announceReady();
     } catch (error) {
+      if (error instanceof RequestValidationError) throw error;
       invalidateRuntime(error, 'MODEL_LOAD_FAILED', model);
       await releaseFailedPipeline(candidate, warmResources.pending || warmResources.abandoned);
       throw error;
@@ -455,6 +489,33 @@ function validateMessages(messages: ChatMessage[]) {
   }
 }
 
+function templateOptions(model: ModelSpec) {
+  return {
+    add_generation_prompt: true,
+    tokenize: true,
+    truncation: false,
+    enable_thinking: model.enableThinking ?? false,
+  } as const;
+}
+
+function countDraft(command: Extract<WorkerCommand, { type: 'count' }>) {
+  const { modelKey, previewId, messages } = command;
+  try {
+    if (!generator || !loadedModel || loadedModel.key !== modelKey || activeRun || loadTask || disposeTask) {
+      throw new Error('A contagem requer o modelo selecionado carregado e ocioso.');
+    }
+    validateMessages(messages);
+    // Same rendered chat and tokenization as generation. Plain IDs avoid
+    // allocating tensors and never touch an inference session for a preview.
+    const ids = generator.tokenizer.apply_chat_template(messages, {
+      ...templateOptions(loadedModel), return_tensor: false, return_dict: false,
+    });
+    post({ type: 'counted', modelKey, previewId, inputTokens: ids.length });
+  } catch (error) {
+    post({ type: 'count-error', modelKey, previewId, message: errorMessage(error) });
+  }
+}
+
 async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
   if (runtimeFailure) return;
   if (activeRun || loadTask || disposeTask) {
@@ -463,7 +524,8 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
   }
   const currentGenerator = generator;
   const currentModel = loadedModel;
-  if (!currentGenerator || !currentModel) {
+  const limits = loadedLimits;
+  if (!currentGenerator || !currentModel || !limits) {
     reportError(new Error('Carregue o modelo antes de iniciar a geração.'), command.requestId);
     return;
   }
@@ -472,7 +534,7 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
     return;
   }
 
-  const run = { requestId: command.requestId, stopRequested: false, inputTokens: null as number | null, outputTokens: 0 };
+  const run: ActiveGeneration = { requestId: command.requestId, stopRequested: false, inputTokens: null, outputTokens: 0 };
   activeRun = run;
   stoppingCriteria.reset();
   const startedAt = performance.now();
@@ -483,37 +545,44 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
   let runError: unknown = null;
   try {
     validateMessages(command.messages);
-    const maxNewTokens = command.maxNewTokens ?? DEFAULT_MAX_NEW_TOKENS;
-    if (!Number.isInteger(maxNewTokens) || maxNewTokens < 1 || maxNewTokens > MAX_NEW_TOKENS) {
-      throw new Error(`Escolha entre 1 e ${MAX_NEW_TOKENS} tokens de saída.`);
+    const { contextLimit, maxNewTokens } = command;
+    const selection = { modelKey: currentModel.key, contextLimit, maxNewTokens, limits };
+    if (!Number.isSafeInteger(contextLimit) || contextLimit < MIN_CONTEXT_TOKENS || contextLimit > limits.maxContextTokens) {
+      throw new RequestValidationError(
+        `Escolha um contexto total de ${MIN_CONTEXT_TOKENS} a ${limits.maxContextTokens} tokens para este modelo neste aparelho.`,
+        'DEVICE_CONTEXT_LIMIT', selection,
+      );
     }
+    const outputCeiling = Math.min(limits.maxOutputTokens, contextLimit - 1);
+    if (!Number.isSafeInteger(maxNewTokens) || maxNewTokens < 1 || maxNewTokens > outputCeiling) {
+      throw new RequestValidationError(`Escolha entre 1 e ${outputCeiling} tokens de saída.`, 'OUTPUT_LIMIT', selection);
+    }
+    run.generation = {
+      contextLimit, maxNewTokens, doSample: false, limits,
+      maxInputTokens: Math.min(limits.maxInputTokens ?? contextLimit, contextLimit - maxNewTokens),
+      enableThinking: currentModel.enableThinking ?? false,
+    };
 
     phase('tokenizing', 'Aplicando o template da conversa e contando os tokens reais.', run.requestId);
     const inputs = currentGenerator.tokenizer.apply_chat_template(command.messages, {
-      add_generation_prompt: true,
-      tokenize: true,
+      ...templateOptions(currentModel),
       return_dict: true,
       return_tensor: true,
-      truncation: false,
-      // The Qwen3 template consumes this option at render time. It inserts an
-      // empty thinking block, avoiding an invisible reasoning budget. Other
-      // templates simply ignore additional context variables.
-      ...{ enable_thinking: currentModel.enableThinking ?? false },
     });
     resources.inputs = inputs;
     const inputTokens = inputs.input_ids.dims.at(-1) ?? 0;
     run.inputTokens = inputTokens;
-    if (currentModel.maxInputTokens !== undefined && inputTokens > currentModel.maxInputTokens) {
+    if (limits.maxInputTokens !== undefined && inputTokens > limits.maxInputTokens) {
       throw new RequestValidationError(
-        `A entrada tem ${inputTokens} tokens. Nesta PoC, ${currentModel.name} aceita até ${currentModel.maxInputTokens} tokens de entrada para reduzir o trabalho inicial da GPU. Inicie uma nova conversa, reduza o texto ou escolha Qwen3. O modelo continua carregado.`,
+        `A entrada tem ${inputTokens} tokens. O limite de prefill de ${currentModel.name} neste aparelho é ${limits.maxInputTokens} tokens de entrada, incluindo instruções e histórico. Reduza a conversa ou escolha outro modelo.`,
         'MODEL_INPUT_LIMIT',
-        { modelKey: currentModel.key, modelId: currentModel.modelId, inputTokens, maxInputTokens: currentModel.maxInputTokens, maxNewTokens, contextLimit: MAX_CONTEXT_TOKENS, policy: 'conservative-full-prefill-logits-guard' },
+        { ...selection, modelId: currentModel.modelId, inputTokens, maxInputTokens: limits.maxInputTokens, policy: 'conservative-full-prefill-logits-guard' },
       );
     }
-    if (inputTokens + maxNewTokens > MAX_CONTEXT_TOKENS) {
+    if (inputTokens + maxNewTokens > contextLimit) {
       throw new RequestValidationError(
-        `A entrada tem ${inputTokens} tokens e a saída reserva ${maxNewTokens}. O limite desta PoC é ${MAX_CONTEXT_TOKENS} no total. Reduza o texto ou o limite da resposta.`,
-        'CONTEXT_LIMIT', { modelKey: currentModel.key, inputTokens, maxNewTokens, contextLimit: MAX_CONTEXT_TOKENS },
+        `A entrada tem ${inputTokens} tokens e a reserva de saída é ${maxNewTokens}, somando ${inputTokens + maxNewTokens}. O contexto selecionado é ${contextLimit}. Reduza a entrada ou a reserva de saída.${contextLimit < limits.maxContextTokens ? ' Você também pode aumentar o contexto total.' : ''}`,
+        'CONTEXT_LIMIT', { ...selection, inputTokens },
       );
     }
 
@@ -563,7 +632,7 @@ async function generate(command: Extract<WorkerCommand, { type: 'generate' }>) {
       past_key_values: resources.cache,
     }, resources);
     const result = metrics.finish(performance.now());
-    finalEvent = { type: 'complete', requestId: run.requestId, text, metrics: result, stopped: run.stopRequested };
+    finalEvent = { type: 'complete', requestId: run.requestId, text, metrics: result, stopped: run.stopRequested, generation: run.generation };
   } catch (error) {
     runError = error;
     // Transformers.js 4.3.2 chains web inference promises without recovering a
@@ -610,6 +679,7 @@ async function disposeModel() {
   stopWatchingDevice();
   generator = null;
   loadedModel = null;
+  loadedLimits = null;
   disposeTask = (async () => {
     if (currentGenerator) await currentGenerator.dispose();
     lastLoadMs = 0;
@@ -646,6 +716,9 @@ scope.addEventListener('message', ({ data }) => {
       break;
     case 'load':
       void loadModel(data.modelKey).catch((error) => reportError(error));
+      break;
+    case 'count':
+      countDraft(data);
       break;
     case 'generate':
       void generate(data).catch((error) => reportError(error, data.requestId));

@@ -6,13 +6,13 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-Versão experimental 0.3.0 publicada no GitHub Pages. O [workflow 47639299276](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47639299276) concluiu build e deploy do commit [`94b4d1b1265b9b12e6f576d9086017f17813bbe6`](https://github.com/rogerin/keycore-1bit-lab/commit/94b4d1b1265b9b12e6f576d9086017f17813bbe6). O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Temas, persistência da preferência, limite visível do Qwen2.5 e exportação de diagnóstico foram conferidos na página pública.
+A versão experimental 0.4.0 permite ajustar **Contexto total** e **Reserva de saída** junto à mensagem. Depois de carregar o modelo, o contador usa o tokenizador da revisão selecionada e inclui instruções, histórico e formatação da conversa.
 
-Os 40 casos sintéticos e os avaliadores estão disponíveis para comparação. Há duas leituras de geração Qwen3 enviadas pelo usuário em prints, registradas abaixo com suas limitações. A validação reproduzível em hardware identificado, a qualidade dos modelos e o benchmark do catálogo permanecem pendentes.
+Qwen3 e Bonsai concluíram o caso de 2.923 tokens de entrada e 256 reservados em Chrome com WebGPU, usando contexto de 4.096. O Qwen2.5 bloqueou a entrada acima da sua guarda e continuou disponível para a próxima mensagem. Os 40 casos sintéticos e os avaliadores continuam disponíveis para comparar a qualidade do catálogo. [Condições e resultados dos testes](./docs/VALIDACAO.md)
 
 **[Abrir demonstração](https://rogerin.github.io/keycore-1bit-lab/)** · [Ver publicações e testes](https://github.com/rogerin/keycore-1bit-lab/actions) · [Registro de validação](./docs/VALIDACAO.md)
 
-O navegador usado pela equipe para a conferência estava sem WebGL e sem adaptador WebGPU. Nele foram verificados o site, os temas e o mapa alternativo 2D. A primeira abertura permaneceu no topo, e o layout de 1348 pixels não apresentou transbordamento horizontal. Esse ambiente não executou inferência nem renderizou a cena 3D; os prints do usuário constituem evidência separada.
+Na conferência da versão 0.3.0, o navegador da equipe estava sem WebGL e sem adaptador WebGPU. Nele foram verificados o site, os temas e o mapa alternativo 2D. A primeira abertura permaneceu no topo, e o layout de 1348 pixels não apresentou transbordamento horizontal. Esse ambiente não executou inferência nem renderizou a cena 3D; os prints do usuário constituem evidência separada.
 
 ## O que está implementado
 
@@ -59,7 +59,9 @@ O link **Ver arquivos do modelo** abre a origem para download manual. Modelos co
 
 ## Validação, diagnóstico e recuperação
 
-Antes de enviar o trabalho à GPU, a aplicação verifica o estado do motor, a correspondência do modelo e os limites reais de tokens. A conversão Qwen2.5 MHA tem uma proteção específica de **512 tokens de entrada**, incluindo instruções e histórico. Os demais modelos seguem o orçamento geral de 2.048 tokens, contando entrada e saída. Entradas acima do limite são recusadas com orientação, sem truncamento silencioso e sem invalidar um modelo saudável.
+Com **2.923 tokens de entrada** e **256 reservados para a saída**, a execução precisa de **3.179 tokens**. Em um aparelho elegível, escolha Bonsai ou Qwen3 e mova **Contexto total** para **4.096**. O contador mostrará **917 tokens livres**. O Worker confere a soma novamente antes da inferência. Reduzir a reserva também libera espaço quando a entrada já cabe na janela.
+
+A janela começa em até 2.048 tokens. O teto depende da configuração fixada do modelo, da estimativa de memória do sistema que o navegador disponibiliza e das restrições de alocação da GPU. Uma janela maior é experimental e a geração pode falhar. Com informações parciais, o teto fica em até 2.048. No Qwen2.5 MHA, a etapa inicial gera logits para cada posição e a entrada completa permanece limitada a **até 512 tokens**, mesmo com espaço no contexto total. O orçamento do aparelho pode reduzir essa guarda. [Configurações e cálculo do orçamento](./docs/MODELOS.md#janela-de-contexto-e-orçamento-experimental)
 
 Se a execução ou o dispositivo GPU falhar, o aplicativo invalida a sessão, registra o diagnóstico e recria o Worker. Há uma tentativa automática de recarregar o mesmo modelo usando o cache quando disponível. A geração que falhou não é repetida automaticamente. Se a recuperação também falhar, o ciclo para e oferece **Recarregar modelo**; a página e os controles continuam acessíveis.
 
@@ -99,9 +101,9 @@ O projeto utiliza o runtime de navegador. `--ignore-scripts` evita o download de
 | Runtime | Transformers.js 4.3.2 |
 | ONNX Runtime Web resolvido | `1.31.0-dev.20260914-8d85527a0` |
 | Representação | `q1` para Bonsai; `q4f16` para Qwen |
-| Contexto da PoC | 2.048 tokens, incluindo entrada e orçamento da saída |
+| Contexto total | Ajustável a partir de 256 tokens, com padrão de até 2.048 e teto experimental de 4.096 em Bonsai e Qwen3 elegíveis |
 | Guarda do Qwen2.5 MHA | Até 512 tokens de entrada, incluindo instruções e histórico |
-| Saída | 256 tokens por padrão; opções de 128, 256 ou 512 |
+| Reserva de saída | De 1 a 512 tokens, com padrão de 256 e pelo menos um token de contexto disponível para entrada |
 | Amostragem | Determinística, `do_sample: false` |
 | Qwen3 | `enable_thinking: false`, para priorizar a resposta dentro do limite curto da PoC |
 | Cache | `keycore-1bit-lab-model-v1` |
@@ -148,6 +150,7 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 | `src/App.tsx` | Interface, contexto da sessão, eventos e exportação |
 | `src/worker/inference.worker.ts` | Modelo, GPU, geração, interrupção e descarte |
 | `src/lib/models.ts` | Catálogo, revisões fixas, formatos e requisitos |
+| `src/lib/context-limits.ts` | Orçamento estimado de memória e limites efetivos por modelo e aparelho |
 | `src/components/PipelineScene.tsx` | Cena Three.js e alternativa textual |
 | `src/lib/tasks.ts` | Tarefas, 40 casos e avaliadores |
 | `src/lib/metrics.ts` | Métricas reais de geração |

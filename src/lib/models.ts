@@ -18,6 +18,18 @@ export type ModelSpec = {
   downloadUrl: string;
   license: string;
   requiresShaderF16: boolean;
+  // Position limit and dimensions from the pinned config. Element sizes follow
+  // the selected ONNX graph, independently of weight quantization.
+  context: {
+    positions: number;
+    layers: number;
+    attentionHeads: number;
+    kvHeads: number;
+    headDim: number;
+    kvElementBytes: number;
+    intermediateSize: number;
+    fullLogitBytesPerInputToken?: number;
+  };
   enableThinking?: boolean;
   maxInputTokens?: number;
 };
@@ -73,6 +85,7 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(bonsaiId, bonsaiRevision, 'model_q1.onnx'),
     license: 'Apache-2.0',
     requiresShaderF16: false,
+    context: { positions: 32768, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 4, intermediateSize: 6144 },
     enableThinking: false,
   },
   {
@@ -92,6 +105,10 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(qwen25Id, qwen25Revision, 'model_q4f16.onnx'),
     license: 'Apache-2.0 (modelo base)',
     requiresShaderF16: true,
+    context: {
+      positions: 32768, layers: 24, attentionHeads: 14, kvHeads: 2, headDim: 64, kvElementBytes: 2,
+      intermediateSize: 4864, fullLogitBytesPerInputToken: 151936 * 4,
+    },
     // This graph returns FP32 logits for every prompt position. Limit prefill
     // conservatively until GPU validation, without silently truncating input.
     maxInputTokens: 512,
@@ -113,6 +130,7 @@ export const MODELS: readonly ModelSpec[] = [
     ...links(qwen3Id, qwen3Revision, 'model_q4f16.onnx'),
     license: 'Apache-2.0 (modelo base)',
     requiresShaderF16: true,
+    context: { positions: 40960, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 2, intermediateSize: 3072 },
     enableThinking: false,
   },
 ];
