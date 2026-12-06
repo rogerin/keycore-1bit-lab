@@ -12,9 +12,47 @@ Implementados seletor Claro/Escuro com preferência persistida, variantes oficia
 - Os testes conferem a liberação antes de anunciar conclusão, a recusa de reaproveitar um Worker inválido e a ausência de respostas atrasadas após erro terminal.
 - A guarda Qwen2.5 recusa 513 tokens e aceita a fronteira de 512 no harness, sem truncar e sem invalidar um modelo saudável.
 - A revisão da integração confirmou orçamento de uma recarga automática, preservação do histórico e resultados, descarte de mensagens de Worker antigo e cancelamento por troca de seleção.
-- O problema concreto da cadeia de promises rejeitada foi confirmado no código do Transformers.js4.3.2. A recuperação usa uma nova instância de Worker.
+- O problema concreto da cadeia de promises rejeitada foi confirmado no código do Transformers.js 4.3.2. A recuperação usa uma nova instância de Worker.
 
-Esses testes validam o comportamento do aplicativo diante de falhas simuladas. Eles não reproduzem o driver nem comprovam a correção da causa original do erro GPU relatado. A causa da primeira falha permanece sem confirmação no aparelho do usuário. A publicação e a verificação visual desta versão serão registradas após sua conclusão.
+Esses testes validam o comportamento do aplicativo diante de falhas simuladas. Eles não reproduzem o driver nem comprovam a correção da causa original do erro GPU relatado. A causa da primeira falha permanece sem confirmação no aparelho do usuário.
+
+### Publicação e conferência no navegador
+
+A versão 0.3.0 foi publicada no commit [`94b4d1b1265b9b12e6f576d9086017f17813bbe6`](https://github.com/rogerin/keycore-1bit-lab/commit/94b4d1b1265b9b12e6f576d9086017f17813bbe6). O [workflow 47639299276](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47639299276) concluiu build e deploy com sucesso. A [página pública](https://rogerin.github.io/keycore-1bit-lab/) foi aberta no navegador do ambiente de validação.
+
+| Verificação da versão 0.3.0 | Evidência observada |
+|---|---|
+| Primeira abertura no topo | `scrollY = 0` |
+| Tema claro e logotipo | Tema claro visível, arquivo do logotipo com dimensões naturais de 256 × 81 pixels |
+| Persistência do tema escuro | Após selecionar escuro e recarregar, a página manteve o tema escuro e carregou a variante do logotipo com dimensões naturais de 384 × 121 pixels |
+| Retorno ao tema claro | A troca preservou o texto sintético digitado e a seleção Qwen2.5 |
+| Layout desktop | `clientWidth = 1348` e `scrollWidth = 1348`, sem transbordamento horizontal nessa largura |
+| Tema escuro e alternativa 2D | Apresentação visual conferida no navegador sem WebGL |
+| Guarda Qwen2.5 | Limite de 512 tokens de entrada visível na interface |
+| Exportação de diagnóstico | Arquivo JSON baixado pela interface e inspecionado, conforme detalhado abaixo |
+
+O navegador desse ambiente não disponibilizou WebGL nem adaptador WebGPU. Assim, a conferência visual utilizou o mapa 2D e não executou inferência. A troca de tema preservou texto e seleção na sessão observada; isso não demonstra persistência da conversa após recarregar a página.
+
+### Inspeção do diagnóstico exportado
+
+Foi inspecionado um JSON de 2.329 bytes, com `schemaVersion: 1`, `appVersion: "0.3.0"`, quatro eventos e nenhum erro. A leitura do arquivo inteiro confirmou a ausência do marcador sintético de controle digitado na interface. A inspeção recursiva não encontrou campos de conversa como `chat`, `messages`, `input`, `output`, `prompt`, `response` ou `textDelta`.
+
+O arquivo registrou Transformers.js 4.3.2, backend WebGPU, Qwen2.5 MHA na revisão `b1e71b59c0c33ee49eb562303578961795624293`, `dtype: "q4f16"`, contexto de 2.048 tokens e `maxInputTokens: 512`. Também registrou `loadedModel: null`, GPU indisponível e nenhuma tentativa automática de recuperação utilizada.
+
+Essa evidência confirma a exportação técnica e a ausência dos dados de conversa procurados nessa amostra. Como não houve modelo carregado nem erro de execução, ela não exercita os detalhes de uma falha real de GPU ou o ciclo de recuperação no dispositivo. O arquivo de diagnóstico não foi incorporado ao repositório.
+
+### Prints enviados pelo usuário: evidência separada
+
+O usuário enviou dois prints em 6 de dezembro de 2026 que identificam Qwen3 0.6B em 4 bits, com a cena 3D ativa. As métricas visíveis são:
+
+| Print do usuário | Tokens exibidos | TTFT | Velocidade exibida | Tempo total |
+|---|---:|---:|---:|---:|
+| 1 | 47 | 0,24 s | 68,9 tokens/s | 0,91 s |
+| 2 | 156 | 0,83 s | 63,8 tokens/s | 3,26 s |
+
+Essas leituras são atribuídas aos prints do usuário. A versão do aplicativo, o hardware, o navegador e as condições de medição não foram confirmados. Os prints não foram incorporados ao repositório. Eles mostram resultados e uma cena 3D ativa naquele registro, sem substituir a inspeção interativa da cena ou uma medição reproduzível em ambiente identificado.
+
+Não são resultados obtidos no navegador de validação da equipe, que estava sem WebGL e WebGPU. Também não constituem benchmark dos três modelos, avaliação dos 40 casos ou prova de resolução definitiva do erro GPU. A confirmação da recuperação em GPU real permanece pendente.
 
 ## Redesign com a identidade KeyCore
 
@@ -52,7 +90,7 @@ Evidência de publicação: commit [`6473f5254e4591f05ad1835028a5db9026a6e050`](
 
 A [demonstração no GitHub Pages](https://rogerin.github.io/keycore-1bit-lab/) foi aberta com sucesso no Chrome do ambiente de validação. A evidência abaixo se refere a esse commit; mudanças posteriores exigem nova conferência.
 
-## Evidências disponíveis
+## Evidências da primeira publicação
 
 | Verificação | Estado | Evidência |
 |---|---|---|
@@ -75,9 +113,9 @@ A [demonstração no GitHub Pages](https://rogerin.github.io/keycore-1bit-lab/) 
 | Deploy da aplicação no GitHub Pages | Concluído | [Workflow 47633286185](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47633286185) concluiu build e deploy com sucesso |
 | Endereço público aberto e verificado | Concluído | [Demonstração pública](https://rogerin.github.io/keycore-1bit-lab/) aberta no Chrome do ambiente de validação |
 
-A publicação e os controles observados no fallback 2D estão verificados. A renderização 3D, a combinação modelo/runtime/GPU, a qualidade das respostas e o desempenho do modelo ainda não foram validados.
+A publicação e os controles observados no fallback 2D foram verificados nessa etapa. A primeira publicação não incluiu validação da renderização 3D, da combinação modelo/runtime/GPU, da qualidade das respostas ou do desempenho do modelo. As evidências posteriores estão nas seções das versões correspondentes.
 
-## Interações observadas na página publicada
+## Interações observadas na primeira publicação
 
 - Avanço automático do modo didático e controle de pausa.
 - Seleção direta da etapa 1, seguida de avanço para a etapa 2.
@@ -91,16 +129,18 @@ Selecionar exemplos e avançar etapas didáticas não executa nem avalia o model
 
 ## Verificações ainda pendentes
 
-1. Abrir a página em navegador com WebGL disponível e inspecionar a cena Three.js, animação, pausa, etapas e movimento reduzido.
+1. Abrir a página em navegador identificado com WebGL disponível e inspecionar a cena Three.js, animação, pausa, etapas, temas e movimento reduzido. Os prints enviados pelo usuário não cobrem essa inspeção interativa.
 2. Conferir layout em celular e outras larguras, incluindo ausência de rolagem horizontal inesperada.
 3. Inspecionar a rede e confirmar as origens dos arquivos, o início do download por ação do usuário e a ausência de envio das mensagens a um serviço de geração.
-4. Carregar o modelo em um navegador com WebGPU e concluir uma geração real em português.
+4. Carregar cada opção do catálogo em um navegador identificado com WebGPU e concluir gerações reais em português, registrando versões, revisão e hardware. Essa reprodução deve complementar as duas leituras de Qwen3 fornecidas pelo usuário.
 5. Conferir que a geração funciona com a rede desligada depois de carregar todos os recursos necessários na aba; não extrapolar esse teste para uma nova abertura offline.
 6. Interromper uma resposta, iniciar nova conversa e confirmar ausência de contexto residual.
 7. Executar um exemplo de cada tarefa e exportar o JSON de uma execução real.
 8. Conferir texto, contexto, parâmetros, modelo, tokens e métricas do arquivo exportado.
 9. Registrar falhas de formato ou semântica e executar o protocolo completo de benchmark, distinguindo visualização ligada e desligada.
+10. Reproduzir o cenário de falha relatado e verificar em GPU real o encerramento do Worker, a única tentativa automática de recarga, a ausência de repetição automática da geração e a parada caso a recarga também falhe.
+11. Conferir o diagnóstico de uma sessão com geração e falha reais, incluindo fase e contagem de entrada, sem incorporar conteúdo da conversa ao arquivo técnico.
 
-Os resultados de CI, build e navegação comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima. Nenhuma taxa de geração, latência de inferência ou medição de memória do modelo foi obtida nesta validação.
+Os resultados de CI, build e navegação comprovam partes do software. A compatibilidade da combinação modelo/runtime/GPU exige a execução real acima. Nenhuma taxa de geração, latência de inferência ou medição de memória foi obtida pelo navegador de validação da equipe. As duas leituras de velocidade e latência disponíveis vieram exclusivamente dos prints do usuário e mantêm as limitações de atribuição registradas na seção da versão 0.3.0.
 
 O catálogo solicitado após a primeira publicação está registrado na seção da versão 0.2.0. As evidências de interface da versão 0.1 acima não são estendidas automaticamente ao catálogo novo.

@@ -6,11 +6,13 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-Versão experimental 0.3.0. O GitHub Pages está habilitado, e a publicação do catálogo foi verificada. O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Os 40 casos sintéticos e os avaliadores ajudam a comparar as respostas; a inferência real e a qualidade dos modelos ainda precisam ser medidas em hardware com WebGPU.
+Versão experimental 0.3.0 publicada no GitHub Pages. O [workflow 47639299276](https://github.com/rogerin/keycore-1bit-lab/actions/runs/47639299276) concluiu build e deploy do commit [`94b4d1b1265b9b12e6f576d9086017f17813bbe6`](https://github.com/rogerin/keycore-1bit-lab/commit/94b4d1b1265b9b12e6f576d9086017f17813bbe6). O catálogo permite escolher um modelo e iniciar seu download e carregamento em um clique. Temas, persistência da preferência, limite visível do Qwen2.5 e exportação de diagnóstico foram conferidos na página pública.
+
+Os 40 casos sintéticos e os avaliadores estão disponíveis para comparação. Há duas leituras de geração Qwen3 enviadas pelo usuário em prints, registradas abaixo com suas limitações. A validação reproduzível em hardware identificado, a qualidade dos modelos e o benchmark do catálogo permanecem pendentes.
 
 **[Abrir demonstração](https://rogerin.github.io/keycore-1bit-lab/)** · [Ver publicações e testes](https://github.com/rogerin/keycore-1bit-lab/actions) · [Registro de validação](./docs/VALIDACAO.md)
 
-O navegador usado para a conferência estava sem WebGL e sem adaptador WebGPU. Nele foram verificados o site e os controles do mapa alternativo 2D. Isso não comprova renderização 3D nem geração real.
+O navegador usado pela equipe para a conferência estava sem WebGL e sem adaptador WebGPU. Nele foram verificados o site, os temas e o mapa alternativo 2D. A primeira abertura permaneceu no topo, e o layout de 1348 pixels não apresentou transbordamento horizontal. Esse ambiente não executou inferência nem renderizou a cena 3D; os prints do usuário constituem evidência separada.
 
 ## O que está implementado
 
@@ -65,6 +67,8 @@ A conversa, a seleção e os resultados permanecem durante a recuperação. A me
 
 **Exportar diagnóstico** salva um JSON local com eventos, erros, modelo, runtime e compatibilidade. Essa exportação não inclui os prompts nem as respostas. A exportação de resultados continua sendo separada e inclui o conteúdo das execuções por ação do usuário. Nenhum log é enviado a um servidor.
 
+Uma exportação da versão 0.3.0 foi baixada e inspecionada. O marcador sintético digitado na interface não apareceu no arquivo, e a inspeção recursiva não encontrou campos de conversa. Essa amostra continha quatro eventos e nenhum erro, com GPU indisponível e sem modelo carregado; ela confirma o comportamento observado dessa exportação, sem validar inferência ou recuperação após falha real da GPU.
+
 Veja [RECUPERACAO.md](./docs/RECUPERACAO.md) para os fatos confirmados, a hipótese de carga excessiva, a guarda do Qwen2.5 e as limitações de validação. Recuperar o aplicativo não garante que todo modelo e todo tamanho de entrada funcionarão em qualquer GPU.
 
 ## Executar localmente
@@ -116,6 +120,17 @@ A exportação identifica a visualização 3D ligada ou desligada. Compare veloc
 
 JSON válido em uma entrada livre não prova fidelidade semântica. Somente os casos sintéticos conhecidos podem receber aprovação automática por gabarito. Resumo e chat têm rubrica humana. Erros e saídas incompletas devem ser registrados sem correções silenciosas.
 
+### Leituras enviadas pelo usuário
+
+Em 6 de dezembro de 2026, o usuário enviou dois prints que identificam Qwen3 0.6B em 4 bits, com a cena 3D ativa, e exibem os valores abaixo:
+
+| Print | Tokens exibidos | TTFT | Velocidade exibida | Tempo total |
+|---|---:|---:|---:|---:|
+| 1 | 47 | 0,24 s | 68,9 tokens/s | 0,91 s |
+| 2 | 156 | 0,83 s | 63,8 tokens/s | 3,26 s |
+
+São evidências fornecidas pelo usuário, sem confirmação de versão do aplicativo, hardware ou navegador. Não foram reproduzidas no navegador de validação da equipe e não formam um benchmark geral. Também não demonstram que a falha de GPU anteriormente relatada foi eliminada. O protocolo para medições comparáveis está em [BENCHMARK.md](./docs/BENCHMARK.md), e a separação das evidências está em [VALIDACAO.md](./docs/VALIDACAO.md).
+
 ## Publicação no GitHub Pages
 
 A configuração está em `.github/workflows/pages.yml` e valida o projeto antes de publicar `dist/`. A origem **GitHub Actions** já está habilitada no repositório `rogerin/keycore-1bit-lab`.
@@ -139,6 +154,7 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 | `docs/PLANEJAMENTO.md` | Escopo, arquitetura, sprints e critérios |
 | `docs/BENCHMARK.md` | Protocolo de medição e qualidade |
 | `docs/MODELOS.md` | Critérios de seleção, tamanhos e fontes dos modelos |
+| `docs/RECUPERACAO.md` | Diagnóstico, recuperação limitada e limites da mitigação |
 | `docs/VALIDACAO.md` | Evidência de validação e itens pendentes |
 
 ## Referências e atribuições
