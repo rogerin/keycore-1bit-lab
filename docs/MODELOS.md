@@ -16,6 +16,7 @@ As opções foram selecionadas por formato, configuração e documentação disp
 | Qwen2.5 0.5B Instruct | [onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA) | `q4f16` | 488 MB |
 | Qwen3 0.6B | [onnx-community/Qwen3-0.6B-ONNX-OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT) | `q4f16` | 365 MB |
 | Ternary-Bonsai 1.7B, experimental | [onnx-community/Ternary-Bonsai-1.7B-ONNX](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX) | `q2f16` | 480 MB |
+| Gemma 3 1B Instruct, experimental | [onnx-community/gemma-3-1b-it-ONNX-GQA](https://huggingface.co/onnx-community/gemma-3-1b-it-ONNX-GQA) | `q4f16` | 784 MB |
 
 Os valores representam a soma dos arquivos do modelo relacionados abaixo, em MB decimais, arredondada para cima. Incluem tokenizer e configurações. Excluem aplicação, runtime, sobrecarga de transporte e qualquer uso de RAM ou VRAM. São estimativas do pacote, não uma medição do tráfego de cada carregamento. Arquivos já presentes no cache podem reduzir a transferência.
 
@@ -29,6 +30,7 @@ O número de parâmetros, a arquitetura e a representação mudam entre as opç�
 | `qwen2.5-0.5b` | `b1e71b59c0c33ee49eb562303578961795624293` |
 | `qwen3-0.6b` | `4799e655597b49210adb5c1ebe5b9d3bd04005a0` |
 | `ternary-bonsai-1.7b` | `8beb5ca724ad1489e02c7834d065cfce1a759628` |
+| `gemma-3-1b` | `d8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0` |
 
 Os SHAs foram obtidos pela API pública do Hugging Face. Os caminhos de configuração, grafo e arquivos externos usam a mesma revisão, evitando misturar tokenizer e pesos de versões diferentes.
 
@@ -42,6 +44,7 @@ O Worker lê os limites do aparelho e consulta os dados da revisão carregada. A
 | [Qwen2.5 MHA](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct-ONNX-MHA/resolve/b1e71b59c0c33ee49eb562303578961795624293/config.json) | 32.768 | 12 KiB | Janela desabilitada nesta variante |
 | [Qwen3 OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/config.json) | 40.960 | 112 KiB | 896 MiB |
 | [Ternary-Bonsai 1.7B](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX/resolve/8beb5ca724ad1489e02c7834d065cfce1a759628/config.json) | 32.768 | 112 KiB | 896 MiB |
+| [Gemma 3 1B GQA](https://huggingface.co/onnx-community/gemma-3-1b-it-ONNX-GQA/resolve/d8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0/config.json) | 32.768 | 26 KiB | 208 MiB |
 
 O Bonsai declara YaRN com 8.192 posições originais e fator 4. O custo de uma cópia do cache usa `2 × camadas × cabeças K/V × dimensão da cabeça × bytes por elemento × tokens`. O primeiro fator 2 conta chaves e valores. A estimativa de pico reserva duas cópias para o momento em que o runtime recebe o cache atualizado e ainda conserva o anterior.
 

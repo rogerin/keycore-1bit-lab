@@ -2,6 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { version as APP_VERSION } from '../package.json';
 import LocalTools from './components/LocalTools';
 import PipelineScene from './components/PipelineScene';
+import WebMcpPanel from './components/WebMcpPanel';
+import { probeChromeAi, type ChromeAiCapabilities } from './lib/chrome-ai';
+import { buildLabWebMcpTools, registerLabWebMcp, type LabWebMcpHandlers } from './lib/webmcp';
 import { tasks, benchmarkCases, evaluateOutput } from './lib/tasks';
 import { DEFAULT_MODEL_KEY, getModel, MODELS, type ModelKey, type ModelSpec } from './lib/models';
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MAX_NEW_TOKENS, getContextLimits, MIN_CONTEXT_TOKENS, type ContextLimits } from './lib/context-limits';
@@ -76,6 +79,8 @@ function exportJson(name: string, value: unknown) {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(savedTheme);
+  const [chromeAi, setChromeAi] = useState<ChromeAiCapabilities | null>(null);
+  const [webMcpState, setWebMcpState] = useState<{ supported: boolean; registeredNames: string[] }>({ supported: false, registeredNames: [] });
   const specialistLock = useRef(false);
   const [specialistActive, setSpecialistActive] = useState(false);
   const [workerEpoch, setWorkerEpoch] = useState(0);
@@ -458,22 +463,119 @@ export default function App() {
       runs: runs.map(run => ({ ...run, evaluation: run.stopped ? { label: 'Interrompido', pass: null } : evaluateOutput(run.mode, run.output, run.input) })),
     });
   }
-  function exportDiagnostics() {
+  function buildDiagnosticsSnapshot() {
     const at = new Date().toISOString();
-    exportJson(`keycore-ia-diagnostico-${at.replace(/[:.]/g, '-')}.json`, {
+    return {
       schemaVersion: 1, appVersion: APP_VERSION, exportedAt: at,
       runtime: { name: 'Transformers.js', version: model.runtimeVersion, backend: 'webgpu', workerEpoch: workerGenerationRef.current },
       selectedModel: { ...metadataFor(selectedModel), contextLimit, maxNewTokens, maxInputTokens, limits },
       loadedModel: loadedKeyRef.current ? modelRef.current : null,
       capability: capability ? { supported: capability.supported, shaderF16: capability.shaderF16, adapter: capability.adapter, reason: capability.reason, hints: capability.hints } : null,
+      chromeBuiltInAi: chromeAi,
+      webmcp: { supported: webMcpState.supported, registeredTools: webMcpState.registeredNames },
       environment: { userAgent: navigator.userAgent, secureContext: window.isSecureContext },
       state: { phase, loading, busy, recoveryNeeded, recoveryStage },
       recovery: { automaticAttemptsPerIncident: 1, automaticAttemptUsed: automaticRecoveryUsedRef.current, pendingModelKey: recoveryPlanRef.current?.modelKey ?? null },
       retainedEventsLimit: 250, retainedErrorsLimit: 50,
       errors: diagnosticErrorsRef.current, events: diagnosticEventsRef.current,
       privacy: 'Diagnóstico exportado localmente, sem textos de prompts ou respostas. Nenhum envio remoto foi realizado.',
-    });
+    };
   }
+  function exportDiagnostics() {
+    const snapshot = buildDiagnosticsSnapshot();
+    exportJson(`keycore-ia-diagnostico-${snapshot.exportedAt.replace(/[:.]/g, '-')}.json`, snapshot);
+  }
+
+  const webMcpHandlersRef = useRef<LabWebMcpHandlers>({
+    getLabStatus: () => ({}),
+    selectModel: (modelKey) => ({ ok: false, message: 'Inicializando…', selectedModel: modelKey }),
+    prepareTaskPrompt: ({ mode: m = 'chat' }) => ({ ok: false, message: 'Inicializando…', mode: m, promptLength: 0 }),
+    getSessionResults: () => ({ total: 0, runs: [] }),
+    getDiagnosticsSnapshot: () => ({}),
+  });
+  webMcpHandlersRef.current = {
+    getLabStatus: () => ({
+      appVersion: APP_VERSION,
+      phase,
+      selectedModel: selectedKey,
+      loadedModel: loadedKey,
+      loading,
+      busy,
+      taskMode: mode,
+      webgpu: capability ? { supported: capability.supported, shaderF16: capability.shaderF16, adapter: capability.adapter ?? null } : null,
+      chromeBuiltInAi: chromeAi,
+      webmcp: { supported: webMcpState.supported, registeredTools: webMcpState.registeredNames.length },
+      sessionRuns: runs.length,
+    }),
+    selectModel: (modelKey) => {
+      const ok = selectModel(modelKey);
+      return {
+        ok,
+        selectedModel: selectedKeyRef.current,
+        message: ok ? `Modelo ${getModel(modelKey).name} selecionado.` : 'Não foi possível trocar de modelo durante uma operação ativa.',
+      };
+    },
+    prepareTaskPrompt: ({ mode: nextMode, caseId, prompt }) => {
+      if (busy) return { ok: false, message: 'Aguarde a geração em andamento.', mode, promptLength: input.length };
+      let targetMode = nextMode ?? mode;
+      let targetText = prompt ?? '';
+      if (caseId) {
+        const found = benchmarkCases.find((item) => item.id === caseId);
+        if (!found) return { ok: false, message: `Caso sintético não encontrado: ${caseId}.`, mode: targetMode, promptLength: input.length };
+        targetMode = found.mode;
+        targetText = found.input;
+        setSelectedCase(found.id);
+      } else {
+        setSelectedCase('');
+      }
+      if (targetMode !== mode) changeTask(targetMode);
+      if (targetText) setInput(targetText);
+      return { ok: true, message: 'Rascunho preparado no laboratório para revisão.', mode: targetMode, promptLength: targetText.length };
+    },
+    getSessionResults: () => ({
+      total: runs.length,
+      runs: runs.map((run) => ({
+        id: run.id,
+        mode: run.mode,
+        modelKey: run.model.key,
+        dtype: run.model.dtype,
+        stopped: run.stopped,
+        metrics: run.metrics,
+        evaluation: run.stopped ? { label: 'Interrompido', pass: null } : evaluateOutput(run.mode, run.output, run.input),
+      })),
+    }),
+    getDiagnosticsSnapshot: () => buildDiagnosticsSnapshot(),
+  };
+
+  const webMcpTools = useMemo(() => buildLabWebMcpTools({
+    getLabStatus: () => webMcpHandlersRef.current.getLabStatus(),
+    selectModel: (modelKey) => webMcpHandlersRef.current.selectModel(modelKey),
+    prepareTaskPrompt: (params) => webMcpHandlersRef.current.prepareTaskPrompt(params),
+    getSessionResults: () => webMcpHandlersRef.current.getSessionResults(),
+    getDiagnosticsSnapshot: () => webMcpHandlersRef.current.getDiagnosticsSnapshot(),
+  }), []);
+
+  useEffect(() => {
+    let active = true;
+    void probeChromeAi().then((capabilities) => {
+      if (!active) return;
+      setChromeAi(capabilities);
+      const readyApis = Object.entries(capabilities).filter(([, status]) => status !== 'unavailable').map(([name]) => name);
+      if (readyApis.length > 0) {
+        addLog(`IA nativa do navegador detectada: ${readyApis.join(', ')}.`, { code: 'CHROME_AI_DETECTED' });
+      }
+    });
+    return () => { active = false; };
+  }, [addLog]);
+
+  useEffect(() => {
+    const registration = registerLabWebMcp(webMcpTools);
+    setWebMcpState({ supported: registration.supported, registeredNames: registration.registeredNames });
+    if (registration.supported) {
+      addLog(`WebMCP ativo: ${registration.registeredNames.length} ferramentas registradas em navigator.modelContext.`, { code: 'WEBMCP_REGISTERED' });
+    }
+    return () => registration.dispose();
+  }, [webMcpTools, addLog]);
 
   useEffect(() => {
     const plan = recoveryPlanRef.current;
@@ -564,8 +666,9 @@ export default function App() {
       </section>
 
       <LocalTools blocked={busy || loading || recoveryStage === 'checking' || recoveryStage === 'loading'}
-        generatorLoaded={loaded} onStart={startSpecialist} onEnd={() => { specialistLock.current = false; setSpecialistActive(false); }}
+        generatorLoaded={loaded} webGpuF16={Boolean(capability?.supported && capability?.shaderF16)} chromeAi={chromeAi} onStart={startSpecialist} onEnd={() => { specialistLock.current = false; setSpecialistActive(false); }}
         insert={insertFromTool} />
+      <WebMcpPanel supported={webMcpState.supported} registeredNames={webMcpState.registeredNames} tools={webMcpTools} />
       <section className="model-toolbar" aria-label="Estado do modelo">
         <div className="engine-status">
           <span className={`status-orb ${loaded ? 'ready' : loading ? 'loading' : ''}`} aria-hidden="true"><Icon name="bolt" size={20} /></span>

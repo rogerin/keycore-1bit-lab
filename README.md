@@ -8,7 +8,7 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 A versão 0.5.0 acrescenta o **Ternary-Bonsai 1.7B** como opção experimental e mantém o Bonsai binário como seleção inicial. Na classificação e extração, a avaliação registra o resultado estrito e também reconhece um objeto JSON envolvido em um único bloco Markdown. A resposta bruta continua disponível no chat e nos resultados exportados.
 
-Em **Ferramentas para documentos e áudio**, o E5 busca até três trechos de um texto e o Whisper transcreve um arquivo curto em português. Os modelos carregam sob demanda na CPU e os resultados podem ser inseridos na mensagem para revisão antes do envio.
+Em **Ferramentas locais · RAG, Áudio e IA Nativa do Navegador**, o E5 busca até três trechos de um texto (colado ou carregado de `.txt`/`.md`, com escore de similaridade e inserção de contexto RAG top-3), o Whisper transcreve áudio curto em português e as abas **Chrome Built-in AI** detectam e executam `LanguageDetector`, `Translator` e `LanguageModel` (Prompt API) quando disponíveis no navegador. O laboratório também expõe 8 ferramentas via **WebMCP** (`navigator.modelContext`) com inspetor integrado. [Detalhes de IA Nativa e WebMCP](./docs/WEB-AI-E-WEBMCP.md)
 
 Os controles permitem ajustar **Contexto total** e **Reserva de saída** junto à mensagem. Depois de carregar o modelo, o contador usa o tokenizador da revisão selecionada e inclui instruções, histórico e formatação da conversa.
 
@@ -57,6 +57,7 @@ Não é necessário baixar arquivos nem configurar caminhos manualmente. O cache
 | Qwen3 0.6B, conversão ONNX OPT | `q4f16`, 4 bits com componentes FP16 | 365 MB | Comparar conversação e tarefas curtas em português |
 | Qwen2.5 0.5B Instruct, conversão ONNX MHA | `q4f16`, 4 bits com componentes FP16 | 488 MB | Comparar seguimento de instruções, classificação e JSON |
 | Ternary-Bonsai 1.7B | `q2f16`, pesos ternários em 2 bits com componentes FP16 | 480 MB | Experimentar classificação e extração em português |
+| Gemma 3 1B Instruct, ONNX GQA (experimental) | `q4f16`, 4 bits com componentes FP16 e 1 cabeça K/V | 784 MB | Comparar qualidade multilíngue e velocidade WebGPU contra 1-bit e Qwen |
 
 Os valores arredondados incluem os arquivos do modelo na variante escolhida, tokenizador e configurações. Não incluem o aplicativo nem seu runtime e não representam RAM/VRAM. A qualidade observada varia por tarefa. Os dois Qwen e o Ternary-Bonsai exigem o recurso `shader-f16` da GPU. O catálogo permanece consultável quando o navegador não permite inferência.
 
@@ -166,6 +167,10 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 | `src/components/PipelineScene.tsx` | Cena Three.js e alternativa textual |
 | `src/lib/tasks.ts` | Tarefas, 40 casos e avaliadores |
 | `src/lib/metrics.ts` | Métricas reais de geração |
+| `src/lib/chrome-ai.ts` | Detecção e wrappers para Chrome Built-in AI (`LanguageModel`, `LanguageDetector`, `Translator`, `Summarizer`) |
+| `src/lib/webmcp.ts` | Registro de 8 ferramentas WebMCP via `navigator.modelContext` com degradação graciosa |
+| `src/components/WebMcpPanel.tsx` | Inspetor local das ferramentas WebMCP expostas para agentes no navegador |
+| `docs/WEB-AI-E-WEBMCP.md` | Documentação de Chrome Built-in AI, WebMCP e RAG local |
 | `docs/PLANEJAMENTO.md` | Escopo, arquitetura, sprints e critérios |
 | `docs/BENCHMARK.md` | Protocolo de medição e qualidade |
 | `docs/MODELOS.md` | Critérios de seleção, tamanhos e fontes dos modelos |

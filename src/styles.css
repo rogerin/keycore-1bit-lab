@@ -581,3 +581,22 @@ footer a:hover { color: var(--magenta); }
 .tool-matches li { padding: 8px 0; font-size: 13px; }
 .tool-matches blockquote { margin: 6px 0; border-left: 2px solid var(--accent-line); padding-left: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tool-transcript .button-quiet { margin-top: 6px; }
+.tools-content select { display: block; width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+.translate-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.chrome-ai-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.chrome-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-soft); color: var(--muted); font-size: 11px; font-weight: 500; }
+.chrome-pill.is-available { border-color: var(--success); color: var(--success); }
+.chrome-pill.is-downloadable, .chrome-pill.is-downloading { border-color: var(--accent-line); color: var(--accent-strong); }
+.rag-bulk-action { margin-top: 10px; }
+.webmcp-panel > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.webmcp-badge { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-soft); color: var(--muted); font-size: 11px; font-weight: 500; }
+.webmcp-badge.is-ready { border-color: var(--success); color: var(--success); }
+.webmcp-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+.webmcp-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel); color: var(--text); font-size: 12px; cursor: pointer; }
+.webmcp-chip.is-selected { border-color: var(--accent-border); background: var(--accent-selected); color: var(--accent-strong); }
+.webmcp-chip code { font-family: ui-monospace, monospace; font-size: 11px; }
+.webmcp-chip span { font-size: 10px; color: var(--muted); }
+.webmcp-inspector { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); }
+.webmcp-inspector-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.webmcp-inspector pre { margin: 10px 0 0; padding: 12px; max-height: 260px; overflow: auto; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 11px; line-height: 1.55; }
+@media (max-width: 650px) { .translate-grid { grid-template-columns: 1fr; } }

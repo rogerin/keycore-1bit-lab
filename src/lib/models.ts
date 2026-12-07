@@ -1,4 +1,4 @@
-export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b' | 'ternary-bonsai-1.7b';
+export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b' | 'ternary-bonsai-1.7b' | 'gemma-3-1b';
 
 export type ModelSpec = {
   key: ModelKey;
@@ -70,6 +70,8 @@ const qwen3Id = 'onnx-community/Qwen3-0.6B-ONNX-OPT';
 const qwen3Revision = '4799e655597b49210adb5c1ebe5b9d3bd04005a0';
 const ternaryId = 'onnx-community/Ternary-Bonsai-1.7B-ONNX';
 const ternaryRevision = '8beb5ca724ad1489e02c7834d065cfce1a759628';
+const gemma3Id = 'onnx-community/gemma-3-1b-it-ONNX-GQA';
+const gemma3Revision = 'd8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0';
 
 export const DEFAULT_MODEL_KEY: ModelKey = 'bonsai-1.7b';
 
@@ -162,6 +164,28 @@ export const MODELS: readonly ModelSpec[] = [
     experimental: true,
     memory: { sessionMiB: 1024, loadMiB: 1536 },
     context: { positions: 32768, layers: 28, attentionHeads: 16, kvHeads: 8, headDim: 128, kvElementBytes: 2, intermediateSize: 6144 },
+    enableThinking: false,
+  },
+  {
+    key: 'gemma-3-1b',
+    modelId: gemma3Id,
+    revision: gemma3Revision,
+    name: 'Gemma 3 1B Instruct',
+    family: 'Gemma 3',
+    parameters: '1,0B',
+    dtype: 'q4f16',
+    quantizationLabel: '4 bits + FP16',
+    // Graph, external weights, tokenizer, chat template and configs: 783,859,033 bytes.
+    downloadMB: 784,
+    description: 'Modelo multilíngue da família Gemma 3 com atenção GQA (1 cabeça K/V) e cache leve em WebGPU.',
+    bestFor: 'Comparar qualidade em português e velocidade WebGPU contra modelos 1-bit e Qwen.',
+    note: 'Conversão ONNX-GQA com cache FP16 declarado (26 KiB/token). Requer shader-f16 e inclui arquivo externo .onnx_data. Sujeito aos termos de uso do Gemma.',
+    ...links(gemma3Id, gemma3Revision, 'model_q4f16.onnx'),
+    license: 'Gemma Terms of Use (Google)',
+    requiresShaderF16: true,
+    experimental: true,
+    memory: { sessionMiB: 1024, loadMiB: 1536 },
+    context: { positions: 32768, layers: 26, attentionHeads: 4, kvHeads: 1, headDim: 256, kvElementBytes: 2, intermediateSize: 6912 },
     enableThinking: false,
   },
 ];

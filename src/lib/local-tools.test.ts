@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closestPassages, DOCUMENT_LIMIT, splitPassages, validateSearch } from './local-tools.ts';
+import { closestPassages, DOCUMENT_LIMIT, formatRagContext, SPEECH_MODELS, splitPassages, validateSearch } from './local-tools.ts';
 
 test('rejects missing or oversized search input rather than trimming the source to fit', () => {
   assert.throws(() => validateSearch('   ', 'pergunta'));
@@ -28,4 +28,24 @@ test('ranks unit vectors by similarity, returning three excerpts with their orig
   const matches = closestPassages(passages, vectors, Float32Array.of(1, 0));
   assert.deepEqual(matches.map(m => m.text), ['quatro', 'três', 'dois']);
   assert.deepEqual(matches.map(m => m.paragraph), [4,3,2]);
+});
+
+test('formatRagContext builds a structured multi-excerpt prompt with similarity percentages', () => {
+  const formatted = formatRagContext('Qual o prazo?', [
+    { paragraph: 2, text: 'O prazo de entrega é 15 dias úteis.', score: 0.874 },
+    { paragraph: 5, text: 'Pagamentos confirmados até 17h.', score: 0.612 },
+  ]);
+  assert.match(formatted, /Pergunta:\nQual o prazo\?/);
+  assert.match(formatted, /\[Trecho 1 · Parágrafo 2 · Similaridade 87%\]/);
+  assert.match(formatted, /\[Trecho 2 · Parágrafo 5 · Similaridade 61%\]/);
+  assert.equal(formatRagContext('   ', []), '');
+});
+
+test('SPEECH_MODELS defines pinned CPU and WebGPU Whisper variants', () => {
+  assert.equal(SPEECH_MODELS['whisper-base-cpu'].device, 'wasm');
+  assert.equal(SPEECH_MODELS['whisper-base-cpu'].requiresWebGpuF16, false);
+  assert.equal(SPEECH_MODELS['whisper-turbo-webgpu'].device, 'webgpu');
+  assert.equal(SPEECH_MODELS['whisper-turbo-webgpu'].dtype, 'q4f16');
+  assert.equal(SPEECH_MODELS['whisper-turbo-webgpu'].requiresWebGpuF16, true);
+  assert.match(SPEECH_MODELS['whisper-turbo-webgpu'].revision, /^[0-9a-f]{40}$/);
 });

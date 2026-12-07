@@ -1,6 +1,31 @@
+export const SPEECH_MODELS = {
+  'whisper-base-cpu': {
+    key: 'whisper-base-cpu',
+    name: 'Whisper base (CPU)',
+    id: 'onnx-community/whisper-base',
+    revision: '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c',
+    downloadMB: 80,
+    device: 'wasm',
+    dtype: 'int8',
+    requiresWebGpuF16: false,
+  },
+  'whisper-turbo-webgpu': {
+    key: 'whisper-turbo-webgpu',
+    name: 'Whisper Large v3 Turbo (WebGPU)',
+    id: 'onnx-community/whisper-large-v3-turbo',
+    revision: '360ebcde2559d60bb474678be3c1de9ef347d01a',
+    downloadMB: 568,
+    device: 'webgpu',
+    dtype: 'q4f16',
+    requiresWebGpuF16: true,
+  },
+} as const;
+
+export type SpeechModelKey = keyof typeof SPEECH_MODELS;
+
 export const SPECIALISTS = {
   search: { name: 'Multilingual E5 small', id: 'Xenova/multilingual-e5-small', revision: '761b726dd34fb83930e26aab4e9ac3899aa1fa78', downloadMB: 136 },
-  speech: { name: 'Whisper base', id: 'onnx-community/whisper-base', revision: '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c', downloadMB: 80 },
+  speech: SPEECH_MODELS['whisper-base-cpu'],
 } as const;
 
 export const DOCUMENT_LIMIT = 24000;
@@ -11,7 +36,7 @@ export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 export type SpecialistKind = keyof typeof SPECIALISTS;
 export type SpecialistRequest =
   | { kind: 'search'; document: string; query: string }
-  | { kind: 'speech'; audio: Float32Array };
+  | { kind: 'speech'; audio: Float32Array; speechModel?: SpeechModelKey };
 export type Passage = { paragraph: number; text: string };
 export type Match = Passage & { score: number };
 export type SpecialistEvent =
@@ -57,4 +82,14 @@ export function closestPassages(passages: Passage[], vectors: Float32Array[], qu
     for (let d = 0; d < query.length; d++) score += query[d] * vectors[index][d];
     return { ...passage, score };
   }).sort((a, b) => b.score - a.score).slice(0, 3);
+}
+
+export function formatRagContext(query: string, matches: readonly Match[]): string {
+  const cleanQuery = query.trim();
+  if (!cleanQuery || matches.length === 0) return '';
+  const blocks = matches.map((match, index) => {
+    const similarity = Number.isFinite(match.score) ? `${Math.round(Math.max(0, Math.min(1, match.score)) * 100)}%` : 'N/D';
+    return `[Trecho ${index + 1} · Parágrafo ${match.paragraph} · Similaridade ${similarity}]\n${match.text}`;
+  });
+  return `Responda em português usando apenas os trechos recuperados abaixo.\n\nPergunta:\n${cleanQuery}\n\nContexto recuperado (RAG local):\n${blocks.join('\n\n')}`;
 }

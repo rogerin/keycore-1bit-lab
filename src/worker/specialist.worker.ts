@@ -1,6 +1,6 @@
 import { env, pipeline } from '@huggingface/transformers';
 import type { FeatureExtractionPipeline, ProgressInfo } from '@huggingface/transformers';
-import { closestPassages, MAX_AUDIO_SECONDS, SAMPLE_RATE, SPECIALISTS, splitPassages, validateSearch } from '../lib/local-tools';
+import { closestPassages, MAX_AUDIO_SECONDS, SAMPLE_RATE, SPECIALISTS, SPEECH_MODELS, splitPassages, validateSearch } from '../lib/local-tools';
 import type { SpecialistEvent, SpecialistRequest } from '../lib/local-tools';
 
 env.allowLocalModels = false;
@@ -22,7 +22,8 @@ async function embed(model: FeatureExtractionPipeline, text: string): Promise<Fl
 }
 
 async function run(request: SpecialistRequest): Promise<SpecialistEvent> {
-  const spec = SPECIALISTS[request.kind];
+  const speechSpec = request.kind === 'speech' ? SPEECH_MODELS[request.speechModel ?? 'whisper-base-cpu'] : null;
+  const spec = speechSpec ?? SPECIALISTS.search;
   let lastMB = -1;
   function progress_callback(info: ProgressInfo) {
     if (info.status !== 'progress_total' || !info.total) return;
@@ -31,8 +32,8 @@ async function run(request: SpecialistRequest): Promise<SpecialistEvent> {
     lastMB = mb;
     publish({ type: 'progress', message: `Carregando ${spec.name}… ${mb} / ${Math.ceil(info.total / 1e6)} MB` });
   }
-  const options = { device: 'wasm', dtype: 'int8', revision: spec.revision, progress_callback } as const;
   if (request.kind === 'search') {
+    const options = { device: 'wasm', dtype: 'int8', revision: spec.revision, progress_callback } as const;
     validateSearch(request.document, request.query);
     const model = await pipeline('feature-extraction', spec.id, options);
     try {
@@ -51,9 +52,15 @@ async function run(request: SpecialistRequest): Promise<SpecialistEvent> {
   }
   if (!(request.audio instanceof Float32Array) || !request.audio.length || request.audio.length > MAX_AUDIO_SECONDS * SAMPLE_RATE)
     throw new Error('Escolha um áudio de até 30 segundos.');
-  const model = await pipeline('automatic-speech-recognition', spec.id, options);
+  const speechOptions = {
+    device: speechSpec!.device,
+    dtype: speechSpec!.dtype,
+    revision: speechSpec!.revision,
+    progress_callback,
+  } as const;
+  const model = await pipeline('automatic-speech-recognition', speechSpec!.id, speechOptions);
   try {
-    publish({ type: 'progress', message: 'Transcrevendo o áudio em português…' });
+    publish({ type: 'progress', message: `Transcrevendo o áudio em português (${speechSpec!.device === 'webgpu' ? 'WebGPU' : 'CPU'})…` });
     const result = await model(request.audio, { language: 'portuguese', task: 'transcribe', do_sample: false, max_new_tokens: 224 });
     return { type: 'transcript', text: result.text.trim() };
   } finally { await model.dispose(); }
