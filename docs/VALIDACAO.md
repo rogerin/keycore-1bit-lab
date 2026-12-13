@@ -1,6 +1,12 @@
 # Registro de validação
 
-Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.1.
+Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.2.
+
+## Versão 0.6.2 · Conexão com o Ollama
+
+O build e os 78 testes passaram com Node 24. A validação usa um servidor HTTP de teste na interface local para confirmar a ordem de consulta do catálogo, preparação sem relato e envio único de um caso sintético. Foram testadas recusas HTTP, permissão negada, tempo esgotado, cancelamento e compatibilidade com navegadores que não reconhecem a opção de loopback.
+
+O ZIP gerado pelo build foi descompactado, comparado com os 25 arquivos da versão estática e servido via Python em 127.0.0.1. Foram conferidos o HTML e o JavaScript principal. A validação não abrange a configuração do Mac do usuário nem a execução dos pesos médicos.
 
 ## Versão 0.6.1 · Carregamento local do MedGemma 2
 

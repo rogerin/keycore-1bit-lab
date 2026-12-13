@@ -1,3 +1,4 @@
+import { CHAT_ROUTE, LOCAL_API, requestOllama } from './ollama-connection.ts';
 import type { ModelSource } from './medgemma-cache.ts';
 
 export const MED_MODELS = {
@@ -6,7 +7,7 @@ export const MED_MODELS = {
 } as const;
 export type Variant = keyof typeof MED_MODELS;
 export type Provider = 'ollama' | 'huggingface' | 'vertex' | 'browser';
-export const LOCAL_API = 'http://127.0.0.1:11434/v1/chat/completions';
+export { LOCAL_API };
 
 export const TASKS = {
   summary: { label: 'Organizar a consulta', prompt: 'Resuma o relato fictício em tópicos. Separe queixa, evolução, contexto e informações ausentes.' },
@@ -65,21 +66,13 @@ export function endpointFor(connection: Connection) {
 }
 
 export async function hasOllamaModel(variant: Variant, signal: AbortSignal, request = fetch) {
-  const response = await request(new URL('/v1/models', LOCAL_API), {
-    signal, redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
-  }).catch(() => { throw new Error('Sem conexão. Confira o serviço, a permissão de rede local e a origem abaixo.'); });
+  const response = await requestOllama('/v1/models', signal, request);
   if (!response.ok) throw new Error(`HTTP ${response.status}. Verifique a origem e a versão do Ollama.`);
   const body = await response.json().catch(() => null);
+  signal.throwIfAborted();
   if (!Array.isArray(body?.data)) throw new Error('Resposta inesperada ao listar os modelos locais.');
   const tag = MED_MODELS[variant].ollama;
   return body.data.some((entry: { id?: string }) => entry?.id === tag);
-}
-
-export async function checkOllama(variant: Variant, signal: AbortSignal, request = fetch) {
-  const tag = MED_MODELS[variant].ollama;
-  return await hasOllamaModel(variant, signal, request)
-    ? `${tag} instalado. O teste de conexão não executou o modelo.`
-    : `Ollama conectado. Instale ${tag} com o comando acima.`;
 }
 
 export async function runMedicalApi(input: MedicalCase, connection: Connection, signal: AbortSignal, request = fetch): Promise<MedicalAnswer> {
@@ -93,23 +86,20 @@ export async function runMedicalApi(input: MedicalCase, connection: Connection, 
   const content = image
     ? [{ type: 'image_url', image_url: { url: image } }, { type: 'text', text: prompt }]
     : prompt;
-  const response = await request(url, {
-    method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal,
-    body: JSON.stringify({
-      model, stream: false, temperature: 0.1, max_tokens: 768,
-      ...(local ? { reasoning_effort: 'none' } : {}),
-      messages: [{ role: 'system', content: system }, { role: 'user', content }],
-    }),
+  const body = JSON.stringify({
+    model, stream: false, temperature: 0.1, max_tokens: 768,
+    ...(local ? { reasoning_effort: 'none' } : {}),
+    messages: [{ role: 'system', content: system }, { role: 'user', content }],
+  });
+  const response = local ? await requestOllama(CHAT_ROUTE, signal, request, body) : await request(url, {
+    method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal, body,
   }).catch(() => {
     signal.throwIfAborted();
-    throw new Error(local
-      ? 'Sem conexão com o Ollama. Verifique o serviço, a permissão de rede local e OLLAMA_ORIGINS. Você também pode abrir o laboratório em 127.0.0.1.'
-      : 'O endpoint não respondeu. Confira a URL, a implantação e a permissão CORS para esta origem.');
+    throw new Error('O endpoint não respondeu. Confira a URL, a implantação e a permissão CORS para esta origem.');
   });
   // The provider may echo the prompt or headers. Never surface response bodies on failure.
   if (!response.ok) {
     if (local && response.status === 404) throw new Error(`Modelo indisponível. Execute ollama pull ${model} e confira a versão do Ollama.`);
-    if (local && response.status === 403) throw new Error('O Ollama recusou esta origem. Confira OLLAMA_ORIGINS e reinicie o serviço.');
     if ([401, 403].includes(response.status)) throw new Error('Confira o token temporário, a permissão e o acesso ao modelo.');
     throw new Error(`HTTP ${response.status}. Confira o modelo, o contexto e o suporte ao formato enviado.`);
   }

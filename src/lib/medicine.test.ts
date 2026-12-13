@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { checkOllama, endpointFor, EXAMPLE, LOCAL_API, MED_MODELS, prepareCase, runMedicalApi, type Connection, type MedicalCase } from './medicine.ts';
+import { hasOllamaModel, endpointFor, EXAMPLE, LOCAL_API, MED_MODELS, prepareCase, runMedicalApi, type Connection, type MedicalCase } from './medicine.ts';
 
 const example: MedicalCase = { notes: EXAMPLE, task: 'summary', synthetic: true, variant: 'e4b' };
 const photo = 'data:image/jpeg;base64,AA==';
@@ -94,7 +94,7 @@ test('installation check reads the local catalog only, never a case or a cloud m
     assert.equal(init.credentials, 'omit');
     return Response.json({ data: [{ id: 'medgemma2:e4b' }] });
   };
-  assert.match(await checkOllama('e4b', signal, catalog), /instalado/);
-  assert.match(await checkOllama('moe', signal, catalog), /Instale medgemma2:26b/);
-  await assert.rejects(checkOllama('moe', signal, async () => new Response('secret', { status: 403 })), /HTTP 403/);
+  assert.equal(await hasOllamaModel('e4b', signal, catalog), true);
+  assert.equal(await hasOllamaModel('moe', signal, catalog), false);
+  await assert.rejects(hasOllamaModel('moe', signal, async () => new Response('secret', { status: 403 })), /HTTP 403/);
 });

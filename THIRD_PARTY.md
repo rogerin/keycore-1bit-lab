@@ -20,6 +20,7 @@ O projeto usa os componentes abaixo e preserva os termos de seus autores. Os pes
 | ONNX Runtime | Resolvido pelo lockfile | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
 | Three.js | 0.183.2 | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE) |
 | React e React DOM | 19.2.4 | [MIT](https://github.com/facebook/react/blob/main/LICENSE) |
+| fflate | 0.8.3, compactação durante o build | [MIT, Arjun Barrett](https://github.com/101arrowz/fflate/blob/master/LICENSE) |
 | Vite | 8.0.4 | [MIT](https://github.com/vitejs/vite/blob/main/LICENSE) |
 | Inter | Google Fonts | [SIL Open Font License](https://github.com/google/fonts/tree/main/ofl/inter) |
 

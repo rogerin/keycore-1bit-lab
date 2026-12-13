@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HUB, LITERT_URL, inspectCache, removeCache, type CacheInfo } from '../lib/medgemma-cache';
-import type { Variant } from '../lib/medicine';
+import { MED_MODELS, type Variant } from '../lib/medicine';
 import type { useMedicalModel } from './useMedicalModel';
 
 type Props = {
@@ -10,17 +10,18 @@ type Props = {
   blocked: boolean;
   model: ReturnType<typeof useMedicalModel>;
   cancel: () => void;
+  resetError: () => void;
 };
 const mb = (bytes: number) => Math.floor(bytes / 1e6).toLocaleString('pt-BR');
 
-export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel }: Props) {
+export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel, resetError }: Props) {
   const [cache, setCache] = useState<CacheInfo | null>(null);
   const [manual, setManual] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [token, setToken] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
-  const { ready, step, failure } = model;
+  const { ready, step, failure, connection } = model;
   const localFile = browser && (manual || Boolean(cache?.issue));
   const download = browser && !localFile && !cache?.cached;
   const unavailable = browser && (!webgpu || !cache || (localFile && !file));
@@ -39,6 +40,7 @@ export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel
       setError('Para o primeiro download, informe o token de leitura do Hugging Face.');
       return;
     }
+    resetError();
     if (!browser) model.load(variant);
     else if (localFile && file) model.load('e4b', { kind: 'file', file });
     else if (download) model.load('e4b', { kind: 'download', token: token.trim() });
@@ -80,7 +82,14 @@ export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel
         </>}
     </> : <>
       <div className="load-spec"><strong>{variant === 'moe' ? '18 a 19 GB' : '6,6 a 7,5 GB'}</strong><span>Ollama local</span></div>
-      <p>Abra o Ollama neste computador. Se o modelo já estiver instalado, o laboratório usa a cópia local. Caso contrário, o Ollama fará o download.</p>
+      <p>Abra o Ollama neste aparelho. O teste de conexão consulta apenas a lista de modelos, sem enviar o relato nem baixar arquivos.</p>
+      <button type="button" className="button-outline" disabled={blocked || connection === 'checking'}
+        onClick={() => { resetError(); void model.check(variant); }}>
+        {connection === 'checking' ? 'Verificando o Ollama…' : 'Testar conexão com o Ollama'}
+      </button>
+      {connection === 'installed' && <p role="status" className="ollama-ok">Conectado. {MED_MODELS[variant].ollama} instalado. Você já pode executar o teste.</p>}
+      {connection === 'missing' && <p role="status">Conectado. Clique em Baixar e carregar para instalar {MED_MODELS[variant].ollama}.</p>}
+      {connection === 'idle' && !failure && <p>Baixar e carregar usa a cópia instalada ou inicia o download se necessário.</p>}
     </>)}
     {step ? <>
       <div className="download-progress">
@@ -91,11 +100,11 @@ export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel
       <button type="button" className="button-outline" onClick={cancel}>Cancelar carregamento</button>
     </> : <>
       <button type="button" className={'catalog-load' + (ready ? ' is-loaded' : '')}
-        disabled={blocked || ready || unavailable || deleting} onClick={start}>
+        disabled={blocked || ready || unavailable || deleting || connection === 'checking'} onClick={start}>
         <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d={ready ? 'M4 12l5 5L20 6' : 'M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5'} />
         </svg>
-        {ready ? browser ? 'Carregado nesta sessão' : 'Carregado no Ollama' : !browser || download ? 'Baixar e carregar' : localFile ? 'Carregar arquivo local' : 'Carregar do navegador'}
+        {ready ? browser ? 'Carregado nesta sessão' : 'Carregado no Ollama' : connection === 'installed' ? 'Carregar modelo instalado' : !browser || download ? 'Baixar e carregar' : localFile ? 'Carregar arquivo local' : 'Carregar do navegador'}
       </button>
       {ready && <p role="status">{browser ? 'E4B ativo na memória. Use o mesmo modelo em outros testes.' : 'Modelo preparado. O Ollama gerencia a memória após 5 minutos de inatividade.'}</p>}
       {browser && ready && <button className="button-quiet" disabled={blocked} onClick={model.release}>Liberar memória</button>}

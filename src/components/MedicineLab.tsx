@@ -1,39 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { readPhoto } from '../lib/media';
 import {
-  checkOllama, EXAMPLE, LOCAL_API, MED_MODELS, prepareCase, runMedicalApi, TASKS,
+  EXAMPLE, MED_MODELS, prepareCase, runMedicalApi, TASKS,
   type MedicalAnswer, type Provider, type Variant,
 } from '../lib/medicine';
+import { OllamaHelp } from './OllamaHelp';
 import { MedicalLoader } from './MedicalLoader';
 import { useMedicalModel } from './useMedicalModel';
 import { useExperiment, type ExperimentProps } from './useExperiment';
 
-function OllamaCheck({ variant }: { variant: Variant }) {
-  const [message, setMessage] = useState('');
-  const probe = useRef<AbortController | null>(null);
-  useEffect(() => () => probe.current?.abort(), []);
-  async function check() {
-    if (probe.current) return;
-    const job = new AbortController();
-    probe.current = job;
-    setMessage('Verificando o serviço local…');
-    try {
-      const response = await checkOllama(variant, AbortSignal.any([job.signal, AbortSignal.timeout(8000)]));
-      if (!job.signal.aborted) setMessage(response);
-    } catch (error) {
-      if (!job.signal.aborted) setMessage(error instanceof Error ? error.message : 'Falha de conexão.');
-    } finally { probe.current = null; }
-  }
-  return <>
-    <button type="button" className="button-outline" onClick={check}>Verificar instalação local</button>
-    {message && <p role="status">{message}</p>}
-  </>;
-}
-
 export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean }) {
   const { running, run, stop } = useExperiment(props);
   const model = useMedicalModel(run);
-  const [preference, setPreference] = useState<Provider>('browser');
+  const [preference, setPreference] = useState<Provider>(() => new URLSearchParams(location.search).get('ollama') === '1' ? 'ollama' : 'browser');
   const [variant, setVariant] = useState<Variant>('e4b');
   const [task, setTask] = useState<keyof typeof TASKS>('summary');
   const [notes, setNotes] = useState('');
@@ -51,7 +30,7 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
   const browser = provider === 'browser';
   const remote = provider === 'huggingface' || provider === 'vertex';
   const spec = MED_MODELS[variant];
-  const unavailable = browser && !model.ready;
+  const unavailable = !remote && !model.ready && !(provider === 'ollama' && model.connection === 'installed');
   function invalidate() {
     setResult(null); setError(''); setStatus(''); setAllowRemote(false);
   }
@@ -66,6 +45,7 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
     clear(); setPreference(next);
   }
   function submit() {
+    if (unavailable || running || props.blocked) return;
     setResult(null); setError(''); setStatus('Preparando o caso…');
     void run(async signal => {
       const start = performance.now();
@@ -90,7 +70,10 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
           throw cause;
         }
       }
-    }, message => { setError(message); setStatus(''); });
+    }, message => {
+      if (provider === 'ollama') model.release();
+      setError(message); setStatus('');
+    });
   }
   return <section className="experiment" aria-labelledby="medicine-title">
     <div className="section-heading">
@@ -122,18 +105,10 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
           {variant === 'moe' && <p>O 26B exige mais memória. Para carregar no próprio navegador, selecione o E4B.</p>}
         </fieldset>
         {!remote && <MedicalLoader key={resetId} browser={browser} variant={variant} webgpu={props.webgpu}
-          model={model} blocked={props.blocked || running} cancel={() => { stop(); model.release(); }} />}
+          resetError={() => setError('')} model={model} blocked={props.blocked || running} cancel={() => { stop(); model.release(); }} />}
         <fieldset disabled={running}>
-          {provider === 'ollama' && <details className="setup-help">
-            <summary>Verificar instalação ou configurar o Ollama</summary>
-            <p>O serviço deve estar neste aparelho. Para instalar o modelo pelo Terminal, use</p>
-            <code>ollama pull {spec.ollama}</code>
-            <p>API local</p><code>{LOCAL_API}</code>
-            <OllamaCheck key={variant} variant={variant} />
-            <p>No Mac, para autorizar o GitHub Pages, configure a origem abaixo no Terminal, encerre o Ollama e abra o app novamente. Autorize o acesso à rede local se solicitado.</p>
-            <code>launchctl setenv OLLAMA_ORIGINS "{window.location.origin}"</code>
-            <p>A permissão vale para toda a origem. Para removê-la, execute <b>launchctl unsetenv OLLAMA_ORIGINS</b> e reinicie o aplicativo.</p>
-          </details>}
+          {provider === 'ollama' && !model.ready && !model.step &&
+            <OllamaHelp key={Boolean(model.failure || error) ? 'help' : 'normal'} show={Boolean(model.failure || error)} />}
           {remote && <>
             <p>Requer uma implantação do MedGemma 2 compatível com Chat Completions e CORS. O provedor pode registrar e cobrar o processamento.</p>
             <label>URL completa do endpoint
@@ -179,7 +154,7 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
             </button>}
           <button className="button-quiet" onClick={clear}>Limpar sessão</button>
         </div>
-        <p role="status" className={error ? 'feedback-error' : ''}>{error || status || (unavailable ? 'Carregue o E4B para executar o teste.' : 'Caso isolado do chat, das exportações e do WebMCP.')}</p>
+        <p role="status" className={error ? 'feedback-error' : ''}>{error || status || (unavailable ? browser ? 'Carregue o E4B para executar o teste.' : 'Teste a conexão com o Ollama ou carregue o modelo antes de executar.' : 'Caso isolado do chat, das exportações e do WebMCP.')}</p>
         {result && <div className="medical-answer">
           <h3>Rascunho para revisão</h3>
           <p>{spec.label} · {(result.ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} s no total {result.tokens !== undefined && ` · ${result.tokens} tokens segundo a API`}</p>

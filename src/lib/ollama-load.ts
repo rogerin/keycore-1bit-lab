@@ -1,4 +1,5 @@
-import { hasOllamaModel, LOCAL_API, MED_MODELS, type Variant } from './medicine.ts';
+import { requestOllama } from './ollama-connection.ts';
+import { hasOllamaModel, MED_MODELS, type Variant } from './medicine.ts';
 
 export type LoadStep = { status: string; loaded?: number; total?: number };
 
@@ -35,17 +36,12 @@ export async function loadOllama(variant: Variant, signal: AbortSignal, report: 
   signal.throwIfAborted();
   const model = MED_MODELS[variant].ollama;
   const local = async (route: 'pull' | 'generate', body: object) => {
-    signal.throwIfAborted();
-    const response = await request(new URL('/api/' + route, LOCAL_API), {
-      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-      redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-      body: JSON.stringify({ model, ...body }),
-    }).catch(() => { throw new Error('Sem conexão. Confira o Ollama e as permissões de acesso local.'); });
+    const response = await requestOllama(`/api/${route}`, signal, request, JSON.stringify({ model, ...body }));
     if (!response.ok) throw new Error('Ollama HTTP ' + response.status + '. Confira a versão, a origem e a memória disponível.');
     return response;
   };
   report({ status: 'Verificando a instalação local…' });
-  if (!await hasOllamaModel(variant, AbortSignal.any([signal, AbortSignal.timeout(10000)]), request)) {
+  if (!await hasOllamaModel(variant, AbortSignal.any([signal, AbortSignal.timeout(20000)]), request)) {
     report({ status: 'Iniciando o download no Ollama…' });
     const response = await local('pull', { stream: true });
     if (!response.body) throw new Error('Ollama não informou o progresso.');

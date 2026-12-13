@@ -1,6 +1,6 @@
 # Visão computacional e Medicina
 
-Versão 0.6.1 · [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) · [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) · [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina)
+Versão 0.6.2 · [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) · [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) · [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina)
 
 ## O que roda no aparelho
 
@@ -50,28 +50,32 @@ A [execução WebGPU do E4B](https://developers.google.com/edge/litert-lm/models
 
 ### Ollama no Mac
 
-Abra uma versão recente do [Ollama](https://ollama.com/library/medgemma2) no mesmo computador em que abrirá a página. Escolha **E4B** com ambiente Ollama ou **26B MoE**. Clique em **Baixar e carregar**. O laboratório confere o catálogo e chama `POST /api/pull` apenas se a variante estiver ausente. O progresso é por camada. Em seguida, usa `POST /api/generate` com prompt vazio e `keep_alive` de cinco minutos para preparar o modelo. As duas operações usam somente 127.0.0.1. Não há envio de caso durante a instalação. O Ollama controla os arquivos, a duração de residência e eventuais transferências já iniciadas.
+1. Abra o aplicativo [Ollama](https://ollama.com/library/medgemma2) no próprio Mac e, no mesmo navegador, confira [a lista local de modelos](http://127.0.0.1:11434/api/tags). O JSON pode ter uma lista vazia. Se a página não abrir, inicie o aplicativo ou use `ollama serve` no Terminal. Use apenas um servidor na porta 11434.
+2. Abra [Medicina com Ollama](https://rogerin.github.io/keycore-1bit-lab/?ollama=1#medicina), selecione E4B ou 26B MoE e clique em **Testar conexão com o Ollama**. Se o navegador solicitar, permita o acesso local para o site. Esse teste usa `GET /v1/models`, sem relato, anexo ou download. A página só libera o teste do caso depois de confirmar a instalação ou a carga da variante.
+3. Se o serviço responder sem a variante escolhida, clique em **Baixar e carregar**. O laboratório consulta o catálogo, usa `POST /api/pull` apenas quando necessário e mostra o progresso por camada. A preparação usa `POST /api/generate` com prompt vazio e `keep_alive` de cinco minutos. O Ollama controla os arquivos e a memória. Também é possível instalar pelo Terminal com `ollama pull medgemma2:e4b` ou `ollama pull medgemma2:26b`.
+4. Clique em **Usar exemplo**, confirme que o material é fictício e execute. A API usa `POST http://127.0.0.1:11434/v1/chat/completions`, sem chaves de nuvem, sem redirecionamento e com limite de espera de 180 segundos. O laboratório não reenvia a solicitação a outro serviço.
 
-Se preferir instalar o E4B pelo Terminal, execute
+#### Se a lista abre, mas a página não conecta
 
-```bash
-ollama pull medgemma2:e4b
-```
+Abrir a API em uma aba confirma que existe um serviço respondendo. O navegador ainda pode bloquear pedidos iniciados pela página pública. Permissão de acesso local e autorização de origem pelo Ollama são verificações independentes. Em uma falha de rede genérica, o JavaScript pode não receber o status HTTP. Por isso a interface só identifica uma permissão negada quando o navegador a informa.
 
-Para testar o perfil de texto maior em equipamento com memória suficiente, use `ollama pull medgemma2:26b`. Os parâmetros ativos de um MoE por token não representam a memória necessária para carregar todos os pesos. Consulte os tamanhos com `ollama list` e a distribuição entre CPU e GPU com `ollama ps`.
-
-1. Abra **Medicina**, escolha Ollama e a versão instalada.
-2. Abra **Verificar instalação ou configurar o Ollama** e clique em **Verificar instalação local**. O laboratório consulta apenas a lista em `GET http://127.0.0.1:11434/v1/models`.
-3. Se o navegador bloquear o acesso local, confira as permissões de rede local e de origem. Para evitar conceder acesso ao domínio público, execute o projeto localmente com `npm ci --ignore-scripts` e `npm run dev` e abra o endereço em 127.0.0.1.
-4. Clique em **Usar exemplo**, confirme que o material é fictício e execute o teste. A API usa `POST http://127.0.0.1:11434/v1/chat/completions`, sem chave, redirecionamento ou fallback para a nuvem. O limite de espera é de 180 segundos.
-
-Para habilitar a página pública no macOS, se necessário, use a [configuração de origens do Ollama](https://docs.ollama.com/faq). A autorização alcança todo o domínio indicado, inclusive outros projetos na mesma origem. Mantenha o serviço na interface local. Encerre o aplicativo e abra novamente depois de alterar a configuração.
+**Opção local.** [Baixe a cópia estática](https://rogerin.github.io/keycore-1bit-lab/KeyCore-IA-Lab.zip) e descompacte em Downloads. O pacote inclui a interface e os motores, sem pesos ou credenciais. Não é necessário instalar dependências do projeto. Com Python 3 disponível, execute no Mac
 
 ```bash
-launchctl setenv OLLAMA_ORIGINS "https://rogerin.github.io"
+cd "$HOME/Downloads/KeyCore-IA-Lab" && python3 -m http.server 4174 --bind 127.0.0.1
 ```
 
-Para remover a configuração, use `launchctl unsetenv OLLAMA_ORIGINS` e reinicie o aplicativo. Se já havia um valor personalizado, restaure o valor anterior. Não é preciso abrir uma porta pública. Em um telefone, 127.0.0.1 aponta para o próprio telefone.
+Abra [Medicina local](http://127.0.0.1:4174/?ollama=1#medicina) e teste a conexão novamente. Encerre com Ctrl+C. O endereço 127.0.0.1 aponta sempre para a máquina que abre a página. O cache do navegador pertence à origem e pode ser diferente entre a cópia local e o Pages. Os modelos instalados no Ollama são os mesmos nas duas páginas.
+
+**Opção GitHub Pages.** Se confiar em toda a origem `https://rogerin.github.io`, inclusive nos outros projetos publicados nela, encerre o aplicativo Ollama pela barra de menus e execute no Terminal
+
+```bash
+OLLAMA_ORIGINS="https://rogerin.github.io" ollama serve
+```
+
+Mantenha o Terminal aberto e recarregue [Medicina com Ollama](https://rogerin.github.io/keycore-1bit-lab/?ollama=1#medicina). Este ajuste vale somente durante o processo iniciado pelo comando. Para voltar ao comportamento anterior, pressione Ctrl+C e reabra o aplicativo. Mantenha a API restrita ao próprio Mac. A página não exige abrir o serviço para a rede nem autorizar todas as origens.
+
+Referências de configuração do [Ollama](https://docs.ollama.com/faq) e de [acesso à rede local no Chrome](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access?hl=pt-br).
 
 ### Implantação em nuvem
 

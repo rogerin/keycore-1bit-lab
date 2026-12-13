@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BrowserEvent, BrowserRequest, MedicalAnswer, Variant } from '../lib/medicine';
+import { hasOllamaModel, type BrowserEvent, type BrowserRequest, type MedicalAnswer, type Variant } from '../lib/medicine';
 import { BUNDLE, type ModelSource } from '../lib/medgemma-cache';
 import { loadOllama, type LoadStep } from '../lib/ollama-load';
 import type { useExperiment } from './useExperiment';
@@ -12,12 +12,34 @@ export function useMedicalModel(run: Run) {
   const [step, setStep] = useState<LoadStep | null>(null);
   const [failure, setFailure] = useState('');
   const [cacheVersion, setCacheVersion] = useState(0);
-  useEffect(() => () => worker.current?.terminate(), []);
+  const probe = useRef<AbortController | null>(null);
+  const [connection, setConnection] = useState<'idle' | 'checking' | 'installed' | 'missing'>('idle');
+  useEffect(() => () => { worker.current?.terminate(); probe.current?.abort(); }, []);
 
   function release() {
+    probe.current?.abort(); probe.current = null;
+    setConnection('idle');
     worker.current?.terminate();
     worker.current = null;
     setReady(false); setStep(null); setFailure('');
+  }
+
+  // The read-only probe never includes a case or evicts the text model.
+  async function check(variant: Variant) {
+    if (probe.current || step || ready) return;
+    const job = new AbortController();
+    probe.current = job;
+    setConnection('checking'); setFailure('');
+    try {
+      const signal = AbortSignal.any([job.signal, AbortSignal.timeout(20000)]);
+      const installed = await hasOllamaModel(variant, signal);
+      if (probe.current === job) setConnection(installed ? 'installed' : 'missing');
+    } catch (error) {
+      if (probe.current === job) {
+        setConnection('idle');
+        setFailure(error instanceof Error ? error.message : 'Não foi possível consultar o Ollama.');
+      }
+    } finally { if (probe.current === job) probe.current = null; }
   }
 
   function exchange(request: BrowserRequest, signal: AbortSignal, status: (value: string) => void) {
@@ -73,5 +95,5 @@ export function useMedicalModel(run: Run) {
       release(); setFailure(message); setCacheVersion(n => n + 1);
     });
   }
-  return { ready, step, failure, release, load, exchange, cacheVersion };
+  return { ready, step, failure, release, load, exchange, cacheVersion, check, connection };
 }

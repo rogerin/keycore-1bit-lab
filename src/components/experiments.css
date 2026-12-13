@@ -119,3 +119,8 @@
   .settings .medical-option { padding: 10px 7px; gap: 6px; }
   .medical-option strong { font-size: 13px; }
 }
+.settings .ollama-ok { color: var(--success-text); }
+.ollama-help { display: block; }
+.ollama-help p, .ollama-help h3, .ollama-help details { margin-top: 12px; }
+.ollama-help code { margin: 9px 0; border: 1px solid var(--line); padding: 10px; border-radius: 7px; background: var(--panel); }
+.ollama-help .model-source { text-decoration: underline; text-underline-offset: 3px; }
