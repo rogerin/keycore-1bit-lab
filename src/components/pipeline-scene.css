@@ -172,3 +172,22 @@
 @media (prefers-reduced-motion: reduce) {
   .pipeline-scene__label, .pipeline-scene__download > span { transition: none; }
 }
+
+.pipeline-scene__ambient {
+  background:
+    radial-gradient(ellipse at 22% 25%, color-mix(in srgb, var(--pipe-cyan) 9%, transparent), transparent 61%),
+    radial-gradient(ellipse at 84% 85%, color-mix(in srgb, var(--pipe-magenta) 7%, transparent), transparent 56%),
+    linear-gradient(180deg, var(--pipe-surface), var(--pipe-bg));
+}
+.pipeline-scene__label { pointer-events: auto; }
+.pipeline-scene__pick { position: absolute; inset: -58px 8px -4px; border-radius: 10px; border: 0; background: transparent; }
+.pipeline-scene__label:is(:hover, :focus-within) strong { color: var(--pipe-magenta); }
+.pipeline-scene__label.is-active strong { color: var(--pipe-magenta); }
+.pipeline-scene--fallback .pipeline-scene__label { position: relative; left: auto !important; top: auto !important; }
+.pipeline-scene--fallback .pipeline-scene__pick { inset: 0; }
+.pipeline-scene--fallback .pipeline-scene__canvas { display: none; }
+.pipeline-scene__renderer { font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 500px) {
+  .pipeline-scene:not(.pipeline-scene--fallback) .pipeline-scene__label small { display: none; }
+  .pipeline-scene__pick { inset: -42px 0 -4px; }
+}

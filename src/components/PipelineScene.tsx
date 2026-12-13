@@ -13,6 +13,8 @@ type PipelineSceneProps = {
   reducedMotion?: boolean;
   weightsLabel?: string;
   theme?: 'light' | 'dark';
+  tps: number | null;
+  onSelect: (index: number) => void;
 };
 
 const PALETTES = {
@@ -94,7 +96,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
       return;
     }
     setFallback(false);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setClearColor(0xf8fafc, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.appendChild(renderer.domElement);
@@ -140,7 +142,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
       output: new THREE.BoxGeometry(0.6, 0.055, 0.1),
     };
 
-    const addMesh = (group: THREE.Group, shape: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) => {
+    const addMesh = <M extends THREE.Material,>(group: THREE.Group, shape: THREE.BufferGeometry, material: M, x = 0, y = 0, z = 0) => {
       const mesh = new THREE.Mesh(shape, material);
       mesh.position.set(x, y, z);
       group.add(mesh);
@@ -213,7 +215,20 @@ export default function PipelineScene(props: PipelineSceneProps) {
 
     // Weights feed both prefill and decoding; they are not downloaded per token.
     const connections: Array<[number, number]> = [[0, 1], [1, 2], [2, 4], [3, 2], [3, 4], [4, 5]];
-    const particleGeometry = new THREE.SphereGeometry(0.035, 6, 6);
+    // One draw call for all signal trails, regardless of token rate.
+    const particleGeometry = new THREE.SphereGeometry(0.055, 8, 6);
+    const trailLength = 8;
+    const particles = new THREE.InstancedMesh(particleGeometry, new THREE.MeshBasicMaterial(),
+      connections.length * 2 * trailLength);
+    particles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    particles.frustumCulled = false;
+    board.add(particles);
+    const transform = new THREE.Matrix4();
+    const point = new THREE.Vector3();
+    const color = new THREE.Color();
+    const halo = addMesh(board, geometry.ring, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    halo.rotation.x = Math.PI / 2;
+    halo.visible = false;
     const tracks = connections.map(([from, to], edgeIndex) => {
       const start = new THREE.Vector3(...POSITIONS[from]);
       const end = new THREE.Vector3(...POSITIONS[to]);
@@ -226,14 +241,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
       const trackMaterial = new THREE.LineBasicMaterial({ color: from === 3 ? palette.weightTrack : palette.track, transparent: true, opacity: 0.8 });
       const track = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), trackMaterial);
       board.add(track);
-      const pulseMaterial = new THREE.MeshBasicMaterial({ color: from === 3 ? palette.magenta : palette.cyan, transparent: true, opacity: 0.9 });
-      const particles = Array.from({ length: 3 }, () => {
-        const particle = new THREE.Mesh(particleGeometry, pulseMaterial);
-        particle.visible = false;
-        board.add(particle);
-        return particle;
-      });
-      return { from, to, curve, trackMaterial, pulseMaterial, particles, edgeIndex };
+      return { from, to, curve, trackMaterial, edgeIndex };
     });
 
     // Recolor the existing scene. A theme change must not recreate GPU contexts.
@@ -249,24 +257,39 @@ export default function PipelineScene(props: PipelineSceneProps) {
         material.emissive.setHex(accent);
         ringMaterials[index].color.setHex(accent);
       });
-      tracks.forEach(({ from, trackMaterial, pulseMaterial }) => {
+      tracks.forEach(({ from, trackMaterial }) => {
         trackMaterial.color.setHex(from === 3 ? palette.weightTrack : palette.track);
-        pulseMaterial.color.setHex(from === 3 ? palette.magenta : palette.cyan);
       });
     };
 
     let width = 0;
     let height = 0;
     let frame = 0;
-    let dirty = true;
+    let visible = false;
     let lastRender = 0;
     let lastToken = latest.current.tokenCount;
     let lastTokenAt = -1000;
     let stopped = false;
+    let clock = 0;
+    function schedule() {
+      if (!stopped && visible && !document.hidden && !frame) frame = window.requestAnimationFrame(render);
+    }
+    function updateVisibility() {
+      window.cancelAnimationFrame(frame);
+      frame = 0;
+      lastRender = 0;
+      schedule();
+    }
+    const visibility = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      updateVisibility();
+    });
+    visibility.observe(viewport);
+    document.addEventListener('visibilitychange', updateVisibility);
 
     const positionLabels = () => {
       POSITIONS.forEach((position, index) => {
-        const projected = new THREE.Vector3(position[0], -0.45, position[2] + 0.28).project(camera);
+        const projected = new THREE.Vector3(position[0], -0.42, position[2] + 0.44).project(camera);
         const label = labelsRef.current[index];
         if (label) {
           label.style.left = `${(projected.x * 0.5 + 0.5) * width}px`;
@@ -289,13 +312,13 @@ export default function PipelineScene(props: PipelineSceneProps) {
       camera.updateMatrixWorld();
       renderer.setSize(width, height, false);
       positionLabels();
-      dirty = true;
+      schedule();
     };
 
     const observer = new ResizeObserver(resize);
     observer.observe(viewport);
     resize();
-    invalidateRef.current = () => { dirty = true; };
+    invalidateRef.current = schedule;
 
     const onContextLost = (event: Event) => {
       event.preventDefault();
@@ -305,22 +328,35 @@ export default function PipelineScene(props: PipelineSceneProps) {
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
-    const render = (now: number) => {
-      if (stopped) return;
-      frame = window.requestAnimationFrame(render);
+    function render(now: number) {
+      frame = 0;
+      if (stopped || !visible || document.hidden || !width || !height) return;
       const state = latest.current;
-      if ((state.theme ?? 'light') !== sceneTheme) applyTheme(state.theme ?? 'light');
       const selected = currentStage(state);
       const moving = !state.reducedMotion && (state.didactic || ['download', 'initializing', 'tokenizing', 'prefill', 'decoding'].includes(state.phase));
-      const interval = state.phase === 'decoding' && !state.didactic ? 1000 / 16 : 1000 / 24;
-      if (document.hidden || now - lastRender < interval || (!moving && !dirty)) return;
+      const interval = state.phase === 'decoding' && !state.didactic ? 1000 / 12 : 1000 / 30;
+      if (moving) {
+        schedule();
+        if (lastRender && now - lastRender < interval - 1) return;
+        clock += Math.min(100, now - lastRender) * 0.001;
+      }
+      if ((state.theme ?? 'light') !== sceneTheme) applyTheme(state.theme ?? 'light');
       lastRender = now;
-      dirty = false;
       if (state.tokenCount !== lastToken) {
         lastTokenAt = now;
         lastToken = state.tokenCount;
       }
-      const time = state.reducedMotion ? 0 : now * 0.001;
+      const time = clock;
+      const isLoading = !state.didactic && state.phase === 'download';
+      const rate = !state.didactic && state.phase === 'decoding' ? Math.min(1, (state.tps ?? 0) / 100) : 0;
+      halo.visible = selected >= 0;
+      if (selected >= 0) {
+        const wave = moving ? (time * 0.8) % 1 : 0.35;
+        halo.position.set(POSITIONS[selected][0], -0.12, POSITIONS[selected][2]);
+        halo.material.color.setHex(selected === 3 ? palette.magenta : palette.cyan);
+        halo.material.opacity = isLoading ? 0.85 : 0.7 * (1 - wave);
+        halo.scale.setScalar(1.04 + wave * 0.32);
+      }
       const tokenPulse = state.reducedMotion ? 0 : Math.max(0, 1 - (now - lastTokenAt) / 260);
       nodeMaterials.forEach((material, index) => {
         const isActive = index === selected;
@@ -330,9 +366,18 @@ export default function PipelineScene(props: PipelineSceneProps) {
         rings[index].scale.setScalar(isActive ? 1.02 + pulse * 0.2 : 1);
         (pedestals[index].material as THREE.MeshStandardMaterial).color.setHex(isActive ? palette.activeBase : palette.base);
         icons[index].position.y = 0.1 + (isActive && moving ? Math.sin(time * 1.8) * 0.035 : 0);
-        if (index === 2 || index === 4) icons[index].rotation.y = moving && isActive ? time * 0.18 : 0.15;
+        if (index === 2 || index === 4) icons[index].rotation.y = isActive ? time * 0.45 : 0.15;
+        if (index === 3) {
+          const bits = icons[index].children[0] as THREE.InstancedMesh;
+          bits.count = isLoading ? Math.ceil(49 * Math.min(100, Math.max(0, state.progress)) / 100) : 49;
+        }
+        if (index === 1) icons[index].children.forEach((block, i) => {
+          block.position.y = (i < 3 ? 0.04 : 0.27) + (isActive && moving ? Math.sin(time * 4 - i) * 0.065 : 0);
+        });
+        if (index === 4) icons[index].scale.setScalar(1 + (isActive ? tokenPulse * 0.12 : 0));
       });
-      tracks.forEach(({ from, to, curve, trackMaterial, particles, edgeIndex }) => {
+      let emitted = 0;
+      tracks.forEach(({ from, to, curve, trackMaterial, edgeIndex }) => {
         const flow = selected >= 0 && (
           (state.didactic && (to === selected || from === selected)) ||
           (!state.didactic && state.phase === 'prefill' && to === 2) ||
@@ -341,29 +386,39 @@ export default function PipelineScene(props: PipelineSceneProps) {
           (!state.didactic && state.phase === 'initializing' && from === 3) ||
           (!state.didactic && state.phase === 'complete' && to === 5)
         );
-        trackMaterial.opacity = flow ? 1 : 0.4;
-        particles.forEach((particle, i) => {
-          particle.visible = flow;
-          if (flow) {
-            const along = state.reducedMotion ? (i + 1) / 4 : (time * 0.26 + i / 3 + edgeIndex * 0.13) % 1;
-            particle.position.copy(curve.getPointAt(along));
-            particle.scale.setScalar(1 + (from === 4 ? tokenPulse * 0.8 : 0));
+        trackMaterial.opacity = flow ? 1 : 0.45;
+        if (!flow) return;
+        color.setHex(from === 3 ? palette.magenta : palette.cyan);
+        for (let head = 0; head < 2; head++) {
+          const phase = moving ? (time * (0.46 + rate * 0.36) + head * 0.5 + edgeIndex * 0.13) % 1 : 0.36 + 0.42 * head;
+          for (let i = 0; i < trailLength; i++) {
+            const along = phase - i * 0.024;
+            if (along < 0) break;
+            curve.getPointAt(along, point);
+            const size = (1 - i / trailLength) * (from === 4 ? 1 + tokenPulse * 0.55 : 1);
+            particles.setMatrixAt(emitted, transform.makeScale(size, size, size).setPosition(point));
+            particles.setColorAt(emitted++, color);
           }
-        });
+        }
       });
+      particles.count = emitted;
+      particles.instanceMatrix.needsUpdate = true;
+      if (particles.instanceColor) particles.instanceColor.needsUpdate = true;
       renderer.render(scene, camera);
-    };
-    frame = window.requestAnimationFrame(render);
+    }
 
     return () => {
       stopped = true;
       invalidateRef.current = () => undefined;
       observer.disconnect();
+      visibility.disconnect();
+      document.removeEventListener('visibilitychange', updateVisibility);
       window.cancelAnimationFrame(frame);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
       scene.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
           geometries.add(object.geometry);
           const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
@@ -401,7 +456,7 @@ export default function PipelineScene(props: PipelineSceneProps) {
           <span className={`pipeline-scene__mode${didactic ? ' is-didactic' : ''}`}>
             <span aria-hidden="true" />{didactic ? 'MODO DIDÁTICO' : 'EVENTOS DO MODELO'}
           </span>
-          <span className="pipeline-scene__renderer">{fallback ? 'MAPA 2D' : 'THREE.JS / 3D'}</span>
+          <span className="pipeline-scene__renderer">{!didactic && tokenCount > 0 ? `${tokenCount} tokens${props.tps !== null ? ' · ' + props.tps.toFixed(1) + ' tok/s' : ''}` : fallback ? 'MAPA 2D' : 'THREE.JS / 3D'}</span>
         </div>
         <div ref={canvasRef} className="pipeline-scene__canvas" aria-hidden="true" />
         <ol className="pipeline-scene__labels">
@@ -412,6 +467,8 @@ export default function PipelineScene(props: PipelineSceneProps) {
               className={`pipeline-scene__label${active === index ? ' is-active' : ''}${index === 3 ? ' is-weights' : ''}`}
               aria-current={active === index ? 'step' : undefined}
             >
+              <button className="pipeline-scene__pick" type="button" onClick={() => props.onSelect(index)}
+                aria-label={`Explorar etapa ${index + 1}, ${stage.title}`} />
               <span className="pipeline-scene__index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
               <span className="pipeline-scene__node-copy"><strong>{index === 3 ? weightsLabel : stage.title}</strong><small>{stage.short}</small></span>
             </li>

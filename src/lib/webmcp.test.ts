@@ -23,7 +23,8 @@ test('buildLabWebMcpTools exposes 8 validated tools and evaluates deterministic 
 
   const catalogTool = tools.find((t) => t.name === 'list_model_catalog')!;
   const catalog = await catalogTool.execute({}) as { total: number; models: Array<{ key: string }> };
-  assert.equal(catalog.total, 5);
+  assert.equal(catalog.total, 6);
+  assert.ok(catalog.models.some((m) => m.key === 'smollm2-135m'));
   assert.ok(catalog.models.some((m) => m.key === 'bonsai-1.7b'));
   assert.ok(catalog.models.some((m) => m.key === 'gemma-3-1b'));
 

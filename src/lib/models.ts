@@ -1,4 +1,4 @@
-export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b' | 'ternary-bonsai-1.7b' | 'gemma-3-1b';
+export type ModelKey = 'bonsai-1.7b' | 'qwen2.5-0.5b' | 'qwen3-0.6b' | 'ternary-bonsai-1.7b' | 'gemma-3-1b' | 'smollm2-135m';
 
 export type ModelSpec = {
   key: ModelKey;
@@ -72,6 +72,9 @@ const ternaryId = 'onnx-community/Ternary-Bonsai-1.7B-ONNX';
 const ternaryRevision = '8beb5ca724ad1489e02c7834d065cfce1a759628';
 const gemma3Id = 'onnx-community/gemma-3-1b-it-ONNX-GQA';
 const gemma3Revision = 'd8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0';
+
+const smolId = 'onnx-community/SmolLM2-135M-Instruct-ONNX';
+const smolRevision = 'b8a5c0f183b78c55955a5364f610c36668b5e681';
 
 export const DEFAULT_MODEL_KEY: ModelKey = 'bonsai-1.7b';
 
@@ -187,6 +190,30 @@ export const MODELS: readonly ModelSpec[] = [
     memory: { sessionMiB: 1024, loadMiB: 1536 },
     context: { positions: 32768, layers: 26, attentionHeads: 4, kvHeads: 1, headDim: 256, kvElementBytes: 2, intermediateSize: 6912 },
     enableThinking: false,
+  },
+  {
+    key: 'smollm2-135m',
+    modelId: smolId,
+    revision: smolRevision,
+    name: 'SmolLM2 135M Instruct',
+    family: 'SmolLM2',
+    parameters: '135M',
+    dtype: 'q4f16',
+    quantizationLabel: '4 bits + FP16',
+    downloadMB: 121,
+    description: 'Menor download de texto. Em CPU, não gerou JSON válido em 24 testes em português.',
+    bestFor: 'Medir latência e testar instruções curtas com gabarito.',
+    note: 'Requer shader-f16. No teste local, falhou nos 12 exemplos de classificação e nos 12 de extração. Use para medir custo e latência.',
+    ...links(smolId, smolRevision, 'model_q4f16.onnx'),
+    license: 'Apache-2.0 (modelo base)',
+    requiresShaderF16: true,
+    experimental: true,
+    memory: { sessionMiB: 384, loadMiB: 512 },
+    context: {
+      positions: 8192, layers: 30, attentionHeads: 9, kvHeads: 3, headDim: 64, kvElementBytes: 4,
+      intermediateSize: 1536, fullLogitBytesPerInputToken: 49152 * 4,
+    },
+    maxInputTokens: 512,
   },
 ];
 

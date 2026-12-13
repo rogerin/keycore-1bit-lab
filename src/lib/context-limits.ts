@@ -89,7 +89,7 @@ export function getContextLimits(model: ModelSpec, hints: CapacityHints = {}): C
   } else if (kvCeiling < appCeiling) {
     reason = 'O orçamento de cache calculado a partir da RAM aproximada restringe a janela.';
   } else if (fullLogits) {
-    reason = 'O Qwen2.5 mantém uma guarda própria para a entrada durante o prefill.';
+    reason = `${model.name} tem um limite adicional para a entrada durante o prefill.`;
   } else if (!hasExtendedProfile) {
     reason = 'O navegador informou dados parciais de RAM ou de buffers da GPU. O teto conservador é de 2.048 tokens.';
   } else {

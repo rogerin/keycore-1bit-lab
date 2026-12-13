@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { version as APP_VERSION } from '../package.json';
+import LabModes, { currentArea } from './components/LabModes';
+import VisionLab from './components/VisionLab';
+import MedicineLab from './components/MedicineLab';
+import SessionComparison from './components/SessionComparison';
+import './components/experiments.css';
 import LocalTools from './components/LocalTools';
 import PipelineScene from './components/PipelineScene';
 import WebMcpPanel from './components/WebMcpPanel';
@@ -78,6 +83,7 @@ function exportJson(name: string, value: unknown) {
 }
 
 export default function App() {
+  const [area, setArea] = useState(currentArea);
   const [theme, setTheme] = useState<Theme>(savedTheme);
   const [chromeAi, setChromeAi] = useState<ChromeAiCapabilities | null>(null);
   const [webMcpState, setWebMcpState] = useState<{ supported: boolean; registeredNames: string[] }>({ supported: false, registeredNames: [] });
@@ -160,6 +166,27 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    // Keep per-token timings in the Worker. Coalesce React updates so a fast
+    // decoder doesn't force a full render for each ID and text fragment.
+    let timer = 0;
+    let pendingIds: number[] = [];
+    let latestToken: Extract<WorkerEvent, { type: 'token' }> | null = null;
+    let delta = '';
+    function flush() {
+      window.clearTimeout(timer);
+      timer = 0;
+      const token = latestToken;
+      const ids = pendingIds;
+      const textDelta = delta;
+      const requestId = activeRef.current?.id;
+      pendingIds = []; latestToken = null; delta = '';
+      if (!requestId) return;
+      if (token) {
+        setTokens(previous => [...previous, ...ids].slice(-16));
+        setLive({ count: token.generatedTokens, ttft: token.ttftMs, tps: token.decodeTps, elapsed: token.elapsedMs });
+      }
+      if (textDelta) setChat(previous => previous.map(item => item.id === requestId ? { ...item, content: item.content + textDelta } : item));
+    }
     const worker = new Worker(new URL('./worker/inference.worker.ts', import.meta.url), { type: 'module' });
     workerRef.current = worker;
     worker.onmessage = ({ data: event }: MessageEvent<WorkerEvent>) => {
@@ -204,13 +231,14 @@ export default function App() {
           break;
         }
         case 'token':
-          setTokens(previous => [...previous.slice(-15), event.tokenId]);
-          setLive({ count: event.generatedTokens, ttft: event.ttftMs, tps: event.decodeTps, elapsed: event.elapsedMs });
-          break;
         case 'text':
-          setChat(previous => previous.map(item => item.id === event.requestId ? { ...item, content: item.content + event.textDelta } : item));
+          if (event.type === 'token') {
+            pendingIds.push(event.tokenId); latestToken = event;
+          } else delta += event.textDelta;
+          if (!timer) timer = window.setTimeout(flush, 50);
           break;
         case 'complete': {
+          flush();
           const active = activeRef.current;
           if (!active) break;
           setChat(previous => previous.map(item => item.id === event.requestId ? { ...item, content: event.text, pending: false } : item));
@@ -225,6 +253,7 @@ export default function App() {
           break;
         }
         case 'error': {
+          flush();
           const failedRun = activeRef.current;
           const attemptedRecovery = recoveryPlanRef.current;
           loadingKeyRef.current = null;
@@ -255,6 +284,7 @@ export default function App() {
     };
     worker.onerror = () => {
       if (workerRef.current !== worker) return;
+      flush();
       setError('Não foi possível iniciar o motor de IA. Recarregue a página e confira a conexão com os arquivos do aplicativo.');
       setErrorDetail({ code: 'WORKER_FATAL' });
       loadingKeyRef.current = null; loadedKeyRef.current = null;
@@ -268,16 +298,38 @@ export default function App() {
     };
     worker.postMessage({ type: 'check' } satisfies WorkerCommand);
     return () => {
+      window.clearTimeout(timer);
       worker.onmessage = null; worker.onerror = null; worker.terminate();
       if (workerRef.current === worker) workerRef.current = null;
     };
   }, [addLog, workerEpoch]);
 
   useEffect(() => {
-    if (!playing || !didactic) return;
-    const id = setInterval(() => setStep(value => (value + 1) % baseStages.length), 2300);
-    return () => clearInterval(id);
-  }, [playing, didactic]);
+    const navigate = () => {
+      setArea(currentArea());
+      if (['#texto', '#imagem', '#video', '#medicina'].includes(location.hash)) window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+  useLayoutEffect(() => {
+    if (area === 'texto' && ['#laboratorio', '#experimento', '#resultados', '#pipeline'].includes(location.hash))
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [area]);
+  useEffect(() => {
+    if (!playing || !didactic || area !== 'texto') return;
+    const panel = document.getElementById('pipeline');
+    if (!panel) return;
+    let timer = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      window.clearInterval(timer);
+      if (entry.isIntersecting) timer = window.setInterval(() => {
+        if (!document.hidden) setStep(value => (value + 1) % baseStages.length);
+      }, 2300);
+    });
+    observer.observe(panel);
+    return () => { observer.disconnect(); window.clearInterval(timer); };
+  }, [playing, didactic, area]);
   useEffect(() => {
     if (chat.length > 0) chatEnd.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
   }, [chat]);
@@ -599,19 +651,25 @@ export default function App() {
     }
   }, [capability, selectedKey, workerEpoch, addLog]);
 
+  const experiments = {
+    blocked: busy || loading || specialistActive || recoveryStage === 'checking' || recoveryStage === 'loading',
+    generatorLoaded: loaded,
+    onStart: startSpecialist,
+    onEnd: () => { specialistLock.current = false; setSpecialistActive(false); },
+  };
   return <>
-    <a className="skip-link" href="#laboratorio">Ir para o laboratório</a>
+    <a className="skip-link" href={area === 'texto' ? '#laboratorio' : '#' + area}>Ir para o laboratório</a>
     <header className="topbar">
       <a className="brand" href="#inicio" aria-label="KeyCore IA Lab, início">
         <img src={theme === 'dark' ? './brand/keycore-logo-dark.png' : './brand/keycore-logo.png'} alt="KeyCore" width={theme === 'dark' ? 384 : 256} height={theme === 'dark' ? 121 : 81} />
         <span className="brand-divider" aria-hidden="true" />
         <span className="brand-sub">IA Lab</span>
       </a>
-      <nav aria-label="Navegação principal">
+      {area === 'texto' ? <nav aria-label="Navegação principal">
         <a href="#laboratorio">Modelos</a>
         <a href="#experimento">Laboratório</a>
         <a href="#resultados">Resultados</a>
-      </nav>
+      </nav> : <nav aria-label="Navegação principal"><a href="#texto">Voltar aos modelos de texto</a></nav>}
       <div className="header-links">
         <a className="institutional-link" href="https://keycore.com.br" target="_blank" rel="noreferrer">Conheça a KeyCore <Icon name="external" size={12} /></a>
         <div className="theme-switch" role="group" aria-label="Tema da interface">
@@ -627,11 +685,22 @@ export default function App() {
         <div className="hero-copy">
           <p className="eyebrow">UM EXPERIMENTO KEYCORE</p>
           <h1 id="hero-title"><span>IA local.</span> No seu navegador.</h1>
-          <p>Escolha um modelo, teste uma ideia e acompanhe o caminho do texto até a resposta.</p>
+          <p>Compare modelos de texto, explore imagens e vídeos ou simule uma consulta com o MedGemma 2.</p>
         </div>
-        <div className="hero-note"><Icon name="bolt" size={19} /><span>Sem conta ou chave de API.<br /><strong>A geração acontece no seu aparelho.</strong></span></div>
+        <div className="hero-note"><Icon name="bolt" size={19} /><span>Texto, imagem e vídeo rodam no aparelho.<br /><strong>Em Medicina, você escolhe onde executar.</strong></span></div>
       </section>
 
+      <LabModes area={area} />
+      {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} webgpu={Boolean(capability?.supported)} /></div>}
+      {(area === 'imagem' || area === 'video') && <div id={area}><VisionLab key={area} video={area === 'video'} {...experiments}
+        insert={content => {
+          if (mode !== 'chat') changeTask('chat');
+          insertFromTool(content);
+          window.location.hash = 'experimento';
+          requestAnimationFrame(() => document.getElementById('prompt')?.focus());
+        }} /></div>}
+
+      <div hidden={area !== 'texto'}>
       <section id="laboratorio" className="model-catalog" aria-labelledby="models-title">
         <div className="section-heading catalog-heading">
           <div><span className="section-index">01 / ESCOLHA</span><h2 id="models-title">Um modelo para começar.</h2></div>
@@ -730,7 +799,7 @@ export default function App() {
                       : remaining !== null && remaining < 0 ? explainContextOverflow(inputTokens, maxNewTokens, contextLimit, limits.maxContextTokens)
                       : `Restam ${number(remaining)} tokens no contexto.`}</>}
               </p>
-              {selectedModel.maxInputTokens && contextLimit > 0 && <p className="token-policy">O Qwen2.5 processa toda a entrada de uma vez e pode esgotar a memória da GPU. A proteção limita a entrada completa a {number(limits.maxInputTokens)} tokens, mesmo ao aumentar o contexto.</p>}
+              {selectedModel.maxInputTokens && contextLimit > 0 && <p className="token-policy">{selectedModel.name} processa toda a entrada de uma vez e pode esgotar a memória da GPU. A proteção limita a entrada completa a {number(limits.maxInputTokens)} tokens, mesmo ao aumentar o contexto.</p>}
               {contextLimit > DEFAULT_CONTEXT_TOKENS && <p className="token-warning">Contexto experimental. A memória disponível pode variar e a geração pode falhar.</p>}
               <details className="token-policy">
                 <summary id="token-ceiling">Teto {loaded ? 'desta sessão' : 'estimado'} de {number(limits.maxContextTokens)} tokens</summary>
@@ -747,7 +816,7 @@ export default function App() {
           <div className="panel-heading"><div><span className="section-index">03 / ACOMPANHE</span><h2 id="pipeline-title">Do texto à resposta.</h2></div><span className="three-badge">Visualização 3D</span></div>
           <div className="pipeline-controls"><div className="segmented" role="group" aria-label="Modo da visualização"><button className={didactic ? 'selected' : ''} aria-pressed={didactic} onClick={() => { setDidactic(true); setPlaying(false); }}>Passo a passo</button><button className={!didactic ? 'selected' : ''} aria-pressed={!didactic} onClick={() => { setDidactic(false); setPlaying(false); }}>Ao vivo {busy && <i />}</button></div><span className={`mode-caption ${didactic ? '' : 'live'}`}>{didactic ? 'Modo didático' : 'Eventos reais'}</span></div>
           <div className="visual-toggle"><label><input type="checkbox" checked={visualizationEnabled} disabled={busy} onChange={event => setVisualizationEnabled(event.target.checked)} /> Cena 3D ativa</label><span>Desative para medir com menos renderização</span></div>
-          {visualizationEnabled ? <PipelineScene phase={phase} tokenCount={live.count} progress={percent} didactic={didactic} step={step} weightsLabel={weightsLabel} theme={theme} reducedMotion={reducedMotion.current || (didactic && !playing)} /> : <div className="visual-disabled"><Icon name="layers" size={32} /><strong>Renderização 3D desativada</strong><span>As etapas e métricas continuam funcionando.</span></div>}
+          {visualizationEnabled && area === 'texto' ? <PipelineScene tps={live.tps} onSelect={index => { setDidactic(true); setPlaying(false); setStep(index); }} phase={phase} tokenCount={live.count} progress={percent} didactic={didactic} step={step} weightsLabel={weightsLabel} theme={theme} reducedMotion={reducedMotion.current || (didactic && !playing)} /> : <div className="visual-disabled"><Icon name="layers" size={32} /><strong>Renderização 3D desativada</strong><span>As etapas e métricas continuam funcionando.</span></div>}
           <div className="step-track" aria-label="Etapas do pipeline">{stages.map((stage, index) => <button key={stage.label} className={visibleStep === index ? 'current' : ''} aria-label={`Etapa ${index + 1}: ${stage.title}`} aria-current={visibleStep === index ? 'step' : undefined} onClick={() => { setDidactic(true); setPlaying(false); setStep(index); }}><span>{String(index + 1).padStart(2, '0')}</span></button>)}</div>
           <div className="stage-explanation" aria-live="polite" aria-atomic="true"><div><span className="stage-number">{visibleStep < 0 ? '·' : String(visibleStep + 1).padStart(2, '0')}</span><h3>{!didactic && loading ? 'Preparando o modelo' : visibleStep < 0 ? 'Aguardando uma execução' : stages[visibleStep].title}</h3></div><p>{!didactic && loading ? `Os arquivos de ${selectedModel.name} são baixados ou recuperados do cache. Depois, o runtime prepara a GPU. Ainda não há geração de resposta.` : visibleStep < 0 ? 'Carregue um modelo e envie uma mensagem para acompanhar os eventos reais. Você também pode explorar a explicação passo a passo.' : stages[visibleStep].description}</p></div>
           {didactic && <div className="step-buttons"><button className="button-quiet" onClick={() => setPlaying(value => !value)}><Icon name={playing ? 'pause' : 'play'} size={16} />{playing ? 'Pausar' : 'Reproduzir'}</button><button className="button-quiet next-step" onClick={() => { setPlaying(false); setStep(value => (value + 1) % stages.length); }}>Próxima etapa <Icon name="next" size={16} /></button></div>}
@@ -769,6 +838,7 @@ export default function App() {
           <div className="metric-card"><span>Tokens gerados</span><strong>{live.count || (last ? '0' : 'N/D')}<small>{live.count ? 'tokens' : ''}</small></strong><p>Contagem de IDs emitidos pelo modelo</p></div>
           <div className="metric-card"><span>Tempo total</span><strong>{live.elapsed ? number(live.elapsed / 1000, 2) : 'N/D'}<small>{live.elapsed ? 's' : ''}</small></strong><p>Da geração até a conclusão ou interrupção</p></div>
         </div>
+        <SessionComparison runs={runs} />
         <div className="details-grid">
           <section className="panel evaluation-panel">
             <div className="minor-heading"><h3>Qualidade da resposta</h3><span className={evaluation?.pass === true ? 'quality-pass' : evaluation?.pass === false ? 'quality-fail' : 'quality-pending'}>{last?.stopped ? 'Interrompido' : evaluation?.pass === true ? 'Passou no teste' : evaluation?.pass === false ? 'Revisar saída original' : 'A avaliar'}</span></div>
@@ -807,11 +877,12 @@ export default function App() {
           </div>
         </section>}
       </section>
+      </div>
     </main>
 
     <footer>
       <a className="footer-brand" href="https://keycore.com.br" target="_blank" rel="noreferrer">Uma iniciativa <strong>KeyCore.</strong></a>
-      <p>Modelos abertos. Inferência local. Código público.</p>
+      <p>Modelos abertos. Execução local por padrão. Código público.</p>
       <a href="https://github.com/rogerin/keycore-1bit-lab" target="_blank" rel="noreferrer">Explorar o projeto <Icon name="arrow" size={16} /></a>
     </footer>
   </>;

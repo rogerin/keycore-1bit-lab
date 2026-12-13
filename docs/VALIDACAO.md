@@ -1,6 +1,16 @@
 # Registro de validação
 
-Data: 6 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.5.0.
+Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.0.
+
+## Versão 0.6.0 · Visão, medicina e custo de geração
+
+Foram executados 64 testes com Node 24 e o build de produção. O servidor HTTP em loopback dos testes valida o formato de Chat Completions, sem carregar pesos médicos. Os demais cenários cobrem restrições de envio, nomes de modelo, cancelamento, falhas, limites de memória, amostragem, caixas e comparação dos resultados.
+
+**Texto.** O SmolLM2 135M Instruct q4f16 foi carregado no Transformers.js 4.3.2 com ONNX Runtime em CPU. Nos casos de classificação e extração de `src/lib/tasks.ts`, com as mesmas instruções da aplicação, sem histórico, geração determinística e reserva de 128 tokens, houve 0/12 acertos em classificação e 0/12 em extração. As 24 saídas eram JSON inválido, inclusive após o tratamento de cercas Markdown. As entradas tokenizadas ficaram entre 429 e 475 tokens. O objetivo dessa opção é medir limites de custo e qualidade, sem recomendação para automação em português.
+
+**Visão.** As duas revisões q8 foram carregadas no Transformers.js em CPU com a [foto de demonstração](https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/cats.jpg). ResNet-18 indicou “Egyptian cat” como classe principal e YOLOS Tiny localizou dois gatos. Em uma segunda verificação dos grafos pelo ONNX Runtime Web em WASM com uma thread no Node, duas inferências consecutivas da mesma imagem reproduziram a classe principal e as duas detecções. O detector também encontrou os dois gatos nas duas execuções com resolução reduzida a 320/512 px. Essa amostra não estima acurácia geral nem valida a decodificação de vídeos em todos os navegadores.
+
+**Limites.** O ambiente de validação não tinha adaptador WebGPU, Ollama com os pesos do MedGemma ou implantações autenticadas. Os testes de integração não medem a qualidade médica nem reproduzem as taxas de 50 a 100 tokens/s relatadas pelo usuário. Não há dados de pacientes nos testes.
 
 ## Versão 0.5.0 · Modelos e ferramentas locais
 

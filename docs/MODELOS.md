@@ -1,10 +1,10 @@
 # Catálogo de modelos
 
-Consulta das fontes: 6 de dezembro de 2026. Configuração executável: `src/lib/models.ts`.
+Atualizado em 13 de dezembro de 2026. Configuração executável: `src/lib/models.ts`.
 
-A aplicação mantém a guarda específica de entrada do Qwen2.5 MHA ao ajustar a janela de contexto. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
+A aplicação mantém a guarda específica de entrada do Qwen2.5 MHA e do SmolLM2 135M ao ajustar a janela de contexto. O funcionamento e os limites da recuperação estão em [Recuperação e diagnóstico](RECUPERACAO.md).
 
-O catálogo reúne quatro geradores de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
+O catálogo reúne seis geradores de texto com arquivos ONNX e metadados para Transformers.js. O navegador mantém um modelo ativo por vez. Ao carregar outra opção, a aplicação precisa liberar o modelo anterior e identificar o novo modelo nos resultados.
 
 As opções foram selecionadas por formato, configuração e documentação disponíveis. Os ensaios com entradas sintéticas em português e suas limitações estão no [registro de validação](VALIDACAO.md). A compatibilidade final depende da combinação de modelo, runtime, navegador e dispositivo.
 
@@ -17,6 +17,7 @@ As opções foram selecionadas por formato, configuração e documentação disp
 | Qwen3 0.6B | [onnx-community/Qwen3-0.6B-ONNX-OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT) | `q4f16` | 365 MB |
 | Ternary-Bonsai 1.7B, experimental | [onnx-community/Ternary-Bonsai-1.7B-ONNX](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX) | `q2f16` | 480 MB |
 | Gemma 3 1B Instruct, experimental | [onnx-community/gemma-3-1b-it-ONNX-GQA](https://huggingface.co/onnx-community/gemma-3-1b-it-ONNX-GQA) | `q4f16` | 784 MB |
+| SmolLM2 135M Instruct, experimental | [onnx-community/SmolLM2-135M-Instruct-ONNX](https://huggingface.co/onnx-community/SmolLM2-135M-Instruct-ONNX) | `q4f16` | 121 MB |
 
 Os valores representam a soma dos arquivos do modelo relacionados abaixo, em MB decimais, arredondada para cima. Incluem tokenizer e configurações. Excluem aplicação, runtime, sobrecarga de transporte e qualquer uso de RAM ou VRAM. São estimativas do pacote, não uma medição do tráfego de cada carregamento. Arquivos já presentes no cache podem reduzir a transferência.
 
@@ -31,6 +32,7 @@ O número de parâmetros, a arquitetura e a representação mudam entre as opç�
 | `qwen3-0.6b` | `4799e655597b49210adb5c1ebe5b9d3bd04005a0` |
 | `ternary-bonsai-1.7b` | `8beb5ca724ad1489e02c7834d065cfce1a759628` |
 | `gemma-3-1b` | `d8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0` |
+| `smollm2-135m` | `b8a5c0f183b78c55955a5364f610c36668b5e681` |
 
 Os SHAs foram obtidos pela API pública do Hugging Face. Os caminhos de configuração, grafo e arquivos externos usam a mesma revisão, evitando misturar tokenizer e pesos de versões diferentes.
 
@@ -45,16 +47,17 @@ O Worker lê os limites do aparelho e consulta os dados da revisão carregada. A
 | [Qwen3 OPT](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX-OPT/resolve/4799e655597b49210adb5c1ebe5b9d3bd04005a0/config.json) | 40.960 | 112 KiB | 896 MiB |
 | [Ternary-Bonsai 1.7B](https://huggingface.co/onnx-community/Ternary-Bonsai-1.7B-ONNX/resolve/8beb5ca724ad1489e02c7834d065cfce1a759628/config.json) | 32.768 | 112 KiB | 896 MiB |
 | [Gemma 3 1B GQA](https://huggingface.co/onnx-community/gemma-3-1b-it-ONNX-GQA/resolve/d8ea201246f6ce6f94e4dbb1d8354bdd1d6732a0/config.json) | 32.768 | 26 KiB | 208 MiB |
+| [SmolLM2 135M](https://huggingface.co/onnx-community/SmolLM2-135M-Instruct-ONNX/resolve/b8a5c0f183b78c55955a5364f610c36668b5e681/config.json) | 8.192 | 45 KiB | Janela desabilitada nesta variante |
 
 O Bonsai declara YaRN com 8.192 posições originais e fator 4. O custo de uma cópia do cache usa `2 × camadas × cabeças K/V × dimensão da cabeça × bytes por elemento × tokens`. O primeiro fator 2 conta chaves e valores. A estimativa de pico reserva duas cópias para o momento em que o runtime recebe o cache atualizado e ainda conserva o anterior.
 
-A política usa metade da RAM aproximada informada pelo navegador, confere a reserva de carga inicial e desconta a reserva de sessão antes de limitar o saldo a 2 GiB. As estimativas de carga inicial e sessão são 768/768 MiB no Bonsai binário, 1.024/768 MiB no Qwen2.5, 896/768 MiB no Qwen3 e 1.536/1.024 MiB no Ternary-Bonsai. As duas fases usam a mesma cota em momentos distintos. No Qwen2.5, até metade desse saldo pode financiar os logits do prefill, até o máximo correspondente a 512 tokens. O restante é o orçamento para cache e atenção. São margens experimentais. O consumo real varia com o runtime, o driver, as ativações e a memória ocupada por outras aplicações.
+A política usa metade da RAM aproximada informada pelo navegador, confere a reserva de carga inicial e desconta a reserva de sessão antes de limitar o saldo a 2 GiB. As estimativas de carga inicial e sessão são 768/768 MiB no Bonsai binário, 1.024/768 MiB no Qwen2.5, 896/768 MiB no Qwen3 e 1.536/1.024 MiB no Ternary-Bonsai. As duas fases usam a mesma cota em momentos distintos. No Qwen2.5 e no SmolLM2, até metade desse saldo pode financiar os logits do prefill, até o máximo correspondente a 512 tokens. O restante é o orçamento para cache e atenção. São margens experimentais. O consumo real varia com o runtime, o driver, as ativações e a memória ocupada por outras aplicações.
 
-Os limites WebGPU de um buffer e de uma ligação de armazenamento restringem separadamente o tamanho de cada tensor. Para a janela total, a política considera um tensor K ou V de uma camada e um intermediário MLP com quatro bytes por elemento. Para Qwen2.5, também verifica se os logits de todas as posições de entrada cabem em uma alocação. O navegador pode arredondar ou omitir a RAM do sistema e WebGPU fornece limites por operação. A VRAM livre permanece desconhecida. [Definição de limites WebGPU](https://www.w3.org/TR/webgpu/#limits) · [Descrição de deviceMemory](https://www.w3.org/TR/device-memory/#sec-device-memory-js-api)
+Os limites WebGPU de um buffer e de uma ligação de armazenamento restringem separadamente o tamanho de cada tensor. Para a janela total, a política considera um tensor K ou V de uma camada e um intermediário MLP com quatro bytes por elemento. Para Qwen2.5 e SmolLM2, também verifica se os logits de todas as posições de entrada cabem em uma alocação. O navegador pode arredondar ou omitir a RAM do sistema e WebGPU fornece limites por operação. A VRAM livre permanece desconhecida. [Definição de limites WebGPU](https://www.w3.org/TR/webgpu/#limits) · [Descrição de deviceMemory](https://www.w3.org/TR/device-memory/#sec-device-memory-js-api)
 
 O prefill também pode criar um tensor de probabilidades de atenção com `cabeças × tokens de entrada²` elementos. A implementação WebGPU JSEP do ONNX Runtime usa a precisão da consulta para esse tensor. Durante o prefill, a política exige que o tensor caiba em um único buffer e que o saldo de memória comporte a soma desse tensor com uma cópia do cache. A 4.096 tokens, só o tensor de atenção pode exigir 1.024 MiB no Bonsai FP32 ou 512 MiB no Qwen3 FP16. [Código de atenção do runtime fixado](https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/lib/wasm/jsep/webgpu/ops/attention.ts)
 
-O teto de contexto é arredondado para baixo em passos de 256. A janela inicial é de até 2.048 tokens e a reserva inicial é de até 256. Bonsai e Qwen3 oferecem até 4.096 quando há dados de RAM, de buffer e de ligação de armazenamento e os orçamentos permitem. Com dados parciais, o teto é de até 2.048. Um limite conhecido mais estreito pode reduzi-lo ainda mais. O Qwen2.5 mantém o perfil básico e a guarda de até 512 tokens de entrada. Um teto abaixo da menor janela de 256 desabilita a geração naquele perfil.
+O teto de contexto é arredondado para baixo em passos de 256. A janela inicial é de até 2.048 tokens e a reserva inicial é de até 256. Bonsai e Qwen3 oferecem até 4.096 quando há dados de RAM, de buffer e de ligação de armazenamento e os orçamentos permitem. Com dados parciais, o teto é de até 2.048. Um limite conhecido mais estreito pode reduzi-lo ainda mais. O Qwen2.5 e o SmolLM2 mantêm o perfil básico e a guarda de até 512 tokens de entrada. Um teto abaixo da menor janela de 256 desabilita a geração naquele perfil.
 
 Uma entrada completa de 2.923 tokens com reserva de 256 pede 3.179 posições. Na janela de 4.096 sobram 917. A janela ampliada permite tentar a geração no Bonsai ou Qwen3 elegível. O resultado depende da memória disponível durante a execução.
 
@@ -83,6 +86,12 @@ Fontes dos tamanhos e revisões:
 - [API de metadados do Qwen3 OPT, com tamanhos](https://huggingface.co/api/models/onnx-community/Qwen3-0.6B-ONNX-OPT?blobs=true)
 
 Esses endpoints sem uma revisão no caminho refletem o estado atual do repositório. A tabela registra a consulta nas revisões fixadas acima. As pastas e configurações vinculadas a seguir mantêm essas revisões nos seus URLs.
+
+## SmolLM2 135M
+
+O [grafo q4f16](https://huggingface.co/onnx-community/SmolLM2-135M-Instruct-ONNX/tree/b8a5c0f183b78c55955a5364f610c36668b5e681/onnx) ocupa 117.266.133 bytes. Os metadados de entrada e saída inspecionados com ONNX Runtime indicam cache FP32, apesar da sugestão FP16 no arquivo de configuração. O orçamento usa o contrato do grafo. Os logits FP32 de 49.152 posições por token ocupam até 96 MiB com 512 tokens de entrada. A política reserva 512 MiB para a carga e 384 MiB em uso. O tamanho do pacote não mede a memória residente.
+
+Para visão e MedGemma 2, consulte [Visão computacional e Medicina](VISAO-E-MEDICINA.md).
 
 ## Bonsai 1.7B
 
@@ -168,7 +177,7 @@ bytes de logits = tokens de entrada × 151.936 × 4
 
 **Esses valores são cálculos do formato declarado, não medições de RAM ou VRAM.** Excluem pesos, cache K/V, intermediários, runtime e eventuais cópias entre GPU e CPU. O rótulo `q4f16` dos pesos não torna esse tensor de logits FP16. Da mesma forma, os pesos binários do Bonsai não tornam seu cache K/V binário.
 
-O catálogo define `maxInputTokens: 512` somente para Qwen2.5 MHA. O Worker aplica essa guarda depois de renderizar o template e contar os tokens reais, antes de executar o modelo. A contagem inclui a instrução de sistema, o histórico, a mensagem atual e os tokens do template. Uma entrada maior é rejeitada com `MODEL_INPUT_LIMIT`, sem truncamento silencioso e sem invalidar o modelo já carregado. O usuário pode reduzir o texto, iniciar outra conversa ou selecionar outro modelo.
+O catálogo define `maxInputTokens: 512` para Qwen2.5 MHA e SmolLM2 135M. O Worker aplica essa guarda depois de renderizar o template e contar os tokens reais, antes de executar o modelo. A contagem inclui a instrução de sistema, o histórico, a mensagem atual e os tokens do template. Uma entrada maior é rejeitada com `MODEL_INPUT_LIMIT`, sem truncamento silencioso e sem invalidar o modelo já carregado. O usuário pode reduzir o texto, iniciar outra conversa ou selecionar outro modelo.
 
 **O teto de 512 protege a etapa de prefill.** O orçamento de memória e o limite de um buffer podem reduzir a guarda efetiva. Na versão 0.3, o contexto total ficava fixo em 2.048 para todo o catálogo. A janela ajustável segue a política descrita acima.
 
