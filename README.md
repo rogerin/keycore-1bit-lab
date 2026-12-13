@@ -6,9 +6,9 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-A versão **0.6.0** reúne quatro áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.
+A versão **0.6.1** reúne quatro áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.
 
-Para testar Medicina, execute `ollama pull medgemma2:e4b` no computador que abre a página. A alternativa no navegador usa um arquivo LiteRT-LM local. Hugging Face e Vertex AI exigem implantação compatível e envio autorizado em cada teste. [Configuração, limites, privacidade e exemplos](./docs/VISAO-E-MEDICINA.md).
+Para testar Medicina, selecione **E4B** e clique em **Baixar e carregar**. No primeiro download, libere o [acesso ao modelo](https://huggingface.co/litert-community/medgemma-2-e4b-it-litert-lm) e use um token de leitura do Hugging Face. O navegador salva os 4,69 GB do E4B e usa WebGPU para executar os testes. Também é possível selecionar um arquivo local ou usar o Ollama para baixar e carregar E4B ou 26B MoE. Hugging Face e Vertex AI exigem implantação compatível e envio autorizado em cada teste. [Configuração, limites, privacidade e exemplos](./docs/VISAO-E-MEDICINA.md).
 
 O SmolLM2 135M é uma referência de baixo consumo. Na validação em CPU falhou nos 24 casos de classificação e extração em português. Para comparar qualidade, execute os mesmos exemplos com outros modelos e confira os acertos junto à taxa de geração.
 

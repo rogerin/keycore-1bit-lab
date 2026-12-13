@@ -691,7 +691,7 @@ export default function App() {
       </section>
 
       <LabModes area={area} />
-      {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} webgpu={Boolean(capability?.supported)} /></div>}
+      {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} webgpu={capability?.supported} /></div>}
       {(area === 'imagem' || area === 'video') && <div id={area}><VisionLab key={area} video={area === 'video'} {...experiments}
         insert={content => {
           if (mode !== 'chat') changeTask('chat');

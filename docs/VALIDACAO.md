@@ -1,6 +1,12 @@
 # Registro de validação
 
-Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.0.
+Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.1.
+
+## Versão 0.6.1 · Carregamento local do MedGemma 2
+
+O build de produção e os 73 testes passaram com Node 24. Os nove testes novos cobrem credenciais, falhas de acesso, escrita, integridade, espaço, remoção e reuso da cópia, carregamento das duas variantes no Ollama, cancelamento e separação dos casos com o motor residente. O armazenamento, a rede e a GPU dos testes automatizados são simulados.
+
+Em uma verificação adicional, o hash incremental de um fluxo sintético de 4.692.606.976 bytes coincidiu com o SHA-256 calculado pelo Node. O Worker compilado também carregou o JavaScript e o WASM reais do LiteRT-LM até a etapa de solicitar o adaptador gráfico, com um arquivo sintético pequeno e armazenamento de teste. A requisição sem autenticação ao repositório restrito retornou HTTP 401. Faltaram acesso autorizado aos pesos, Ollama local e GPU compatível para verificar inferência real no dispositivo. Esses testes não avaliam desempenho em iPhone ou qualidade clínica.
 
 ## Versão 0.6.0 · Visão, medicina e custo de geração
 

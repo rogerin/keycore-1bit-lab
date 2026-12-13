@@ -96,3 +96,26 @@
   .session-comparison { padding: 16px; }
   .empty-preview { min-height: 195px; }
 }
+
+.medical-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.settings .medical-option {
+  display: flex; align-items: flex-start; cursor: pointer; padding: 13px 11px; gap: 9px;
+  border: 1px solid var(--line-strong); border-radius: 11px; background: var(--panel);
+}
+.settings .medical-option.selected { border-color: var(--magenta); background: var(--accent-subtle); }
+.settings .medical-option input[type=radio] {
+  appearance: auto; width: 16px; height: 16px; padding: 0; flex-shrink: 0;
+  margin: 3px 0 0; accent-color: var(--magenta); cursor: pointer;
+}
+.medical-option strong { font-size: 15px; font-weight: 600; }
+.medical-option small { display: block; font-weight: 400; font-size: 11px; color: var(--text-secondary); }
+.medical-option.selected strong { color: var(--accent-strong); }
+.medical-loader { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.medical-loader .button-quiet { justify-self: center; color: var(--accent-strong); min-height: 32px; }
+.medical-loader .load-spec { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--text); font-size: 13px; }
+.load-spec span { border-radius: 6px; background: var(--surface); color: var(--text-secondary); font-size: 11px; padding: 5px 9px; }
+.medical-loader .download-progress p { margin-top: 7px; font-variant-numeric: tabular-nums; }
+@media (max-width: 380px) {
+  .settings .medical-option { padding: 10px 7px; gap: 6px; }
+  .medical-option strong { font-size: 13px; }
+}

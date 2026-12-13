@@ -1,3 +1,5 @@
+import type { ModelSource } from './medgemma-cache.ts';
+
 export const MED_MODELS = {
   e4b: { label: 'E4B · Texto e imagem', ollama: 'medgemma2:e4b', hf: 'google/medgemma-2-E4B-it' },
   moe: { label: '26B MoE · Texto', ollama: 'medgemma2:26b', hf: 'google/medgemma-2-26B-A4B-it' },
@@ -5,8 +7,6 @@ export const MED_MODELS = {
 export type Variant = keyof typeof MED_MODELS;
 export type Provider = 'ollama' | 'huggingface' | 'vertex' | 'browser';
 export const LOCAL_API = 'http://127.0.0.1:11434/v1/chat/completions';
-export const LITERT_FILE = 'medgemma-2-e4b-it.litertlm';
-export const LITERT_URL = 'https://huggingface.co/litert-community/medgemma-2-e4b-it-litert-lm/blob/077ef7b1dcf9f25bc846966d45fbe7f9264a3ddc/' + LITERT_FILE;
 
 export const TASKS = {
   summary: { label: 'Organizar a consulta', prompt: 'Resuma o relato fictício em tópicos. Separe queixa, evolução, contexto e informações ausentes.' },
@@ -21,8 +21,16 @@ export type Connection = {
   provider: Exclude<Provider, 'browser'>; url: string; token: string; deployment: string; allowRemote: boolean;
 };
 export type MedicalAnswer = { text: string; tokens?: number; truncated: boolean };
-export type BrowserRequest = { file: File; system: string; prompt: string; image?: string; assets: string };
-export type BrowserEvent = { type: 'status'; status: string } | { type: 'answer'; answer: MedicalAnswer } | { type: 'error' };
+export type BrowserRequest =
+  | { type: 'load'; source: ModelSource; assets: string }
+  | { type: 'generate'; system: string; prompt: string; image?: string };
+export type BrowserEvent =
+  | { type: 'status'; status: string }
+  | { type: 'progress'; loaded: number }
+  | { type: 'cached' }
+  | { type: 'ready' }
+  | { type: 'answer'; answer: MedicalAnswer }
+  | { type: 'error'; message: string };
 
 export function prepareCase(input: MedicalCase) {
   if (!input.synthetic) throw new Error('Confirme o uso exclusivo de material fictício.');
@@ -56,7 +64,7 @@ export function endpointFor(connection: Connection) {
   return url.href;
 }
 
-export async function checkOllama(variant: Variant, signal: AbortSignal, request = fetch) {
+export async function hasOllamaModel(variant: Variant, signal: AbortSignal, request = fetch) {
   const response = await request(new URL('/v1/models', LOCAL_API), {
     signal, redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
   }).catch(() => { throw new Error('Sem conexão. Confira o serviço, a permissão de rede local e a origem abaixo.'); });
@@ -64,7 +72,12 @@ export async function checkOllama(variant: Variant, signal: AbortSignal, request
   const body = await response.json().catch(() => null);
   if (!Array.isArray(body?.data)) throw new Error('Resposta inesperada ao listar os modelos locais.');
   const tag = MED_MODELS[variant].ollama;
-  return body.data.some((entry: { id?: string }) => entry?.id === tag)
+  return body.data.some((entry: { id?: string }) => entry?.id === tag);
+}
+
+export async function checkOllama(variant: Variant, signal: AbortSignal, request = fetch) {
+  const tag = MED_MODELS[variant].ollama;
+  return await hasOllamaModel(variant, signal, request)
     ? `${tag} instalado. O teste de conexão não executou o modelo.`
     : `Ollama conectado. Instale ${tag} com o comando acima.`;
 }
