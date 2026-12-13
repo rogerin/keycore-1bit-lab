@@ -82,7 +82,7 @@ export function MedicalLoader({ browser, variant, webgpu, blocked, model, cancel
         </>}
     </> : <>
       <div className="load-spec"><strong>{variant === 'moe' ? '18 a 19 GB' : '6,6 a 7,5 GB'}</strong><span>Ollama local</span></div>
-      <p>Abra o Ollama neste aparelho. O teste de conexão consulta apenas a lista de modelos, sem enviar o relato nem baixar arquivos.</p>
+      <p>Permita o acesso local se o navegador solicitar. O teste verifica o catálogo neste computador, sem enviar o relato nem baixar modelos.</p>
       <button type="button" className="button-outline" disabled={blocked || connection === 'checking'}
         onClick={() => { resetError(); void model.check(variant); }}>
         {connection === 'checking' ? 'Verificando o Ollama…' : 'Testar conexão com o Ollama'}

@@ -1,4 +1,4 @@
-import { CHAT_ROUTE, LOCAL_API, requestOllama } from './ollama-connection.ts';
+import { CHAT_ROUTE, LOCAL_API, ollamaOrigin, requestOllama, type OllamaPort } from './ollama-connection.ts';
 import type { ModelSource } from './medgemma-cache.ts';
 
 export const MED_MODELS = {
@@ -19,7 +19,7 @@ export type MedicalCase = {
   variant: Variant; task: keyof typeof TASKS; notes: string; image?: string; synthetic: boolean;
 };
 export type Connection = {
-  provider: Exclude<Provider, 'browser'>; url: string; token: string; deployment: string; allowRemote: boolean;
+  provider: Exclude<Provider, 'browser'>; url: string; token: string; deployment: string; allowRemote: boolean; port?: OllamaPort;
 };
 export type MedicalAnswer = { text: string; tokens?: number; truncated: boolean };
 export type BrowserRequest =
@@ -50,7 +50,7 @@ export function prepareCase(input: MedicalCase) {
 }
 
 export function endpointFor(connection: Connection) {
-  if (connection.provider === 'ollama') return LOCAL_API;
+  if (connection.provider === 'ollama') return ollamaOrigin(connection.port) + CHAT_ROUTE;
   if (!connection.allowRemote) throw new Error('Confirme o envio deste exemplo à nuvem.');
   let url: URL;
   try { url = new URL(connection.url); }
@@ -65,8 +65,8 @@ export function endpointFor(connection: Connection) {
   return url.href;
 }
 
-export async function hasOllamaModel(variant: Variant, signal: AbortSignal, request = fetch) {
-  const response = await requestOllama('/v1/models', signal, request);
+export async function hasOllamaModel(variant: Variant, signal: AbortSignal, request = fetch, port?: OllamaPort) {
+  const response = await requestOllama('/v1/models', signal, request, { port });
   if (!response.ok) throw new Error(`HTTP ${response.status}. Verifique a origem e a versão do Ollama.`);
   const body = await response.json().catch(() => null);
   signal.throwIfAborted();
@@ -91,7 +91,7 @@ export async function runMedicalApi(input: MedicalCase, connection: Connection, 
     ...(local ? { reasoning_effort: 'none' } : {}),
     messages: [{ role: 'system', content: system }, { role: 'user', content }],
   });
-  const response = local ? await requestOllama(CHAT_ROUTE, signal, request, body) : await request(url, {
+  const response = local ? await requestOllama(CHAT_ROUTE, signal, request, { body, port: connection.port }) : await request(url, {
     method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal, body,
   }).catch(() => {
     signal.throwIfAborted();

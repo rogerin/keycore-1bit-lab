@@ -1,6 +1,14 @@
 # Registro de validação
 
-Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.2.
+Atualização de 13 de dezembro de 2026. Registro acumulado das versões 0.1.0 a 0.6.3.
+
+## Versão 0.6.3 · GitHub Pages e Ollama no Mac
+
+O build e 83 testes passaram no Node 24. As verificações novas cobrem as duas portas locais, restrição de destino, resposta opaca, cancelamento e ausência de repetição de POST. A renderização estática foi verificada com uma identificação de Safari simulada, com os links antigo, temporário, inválido e de WebGPU. A cópia ZIP foi comparada com os arquivos do build e servida em 127.0.0.1.
+
+No Linux, dois processos reais do Ollama 0.40.22 com um catálogo vazio atenderam simultaneamente. O primeiro usou a configuração padrão de origens. O segundo recebeu a origem do Pages na porta 11435. As chamadas diretas a `/api/tags` retornaram 200 nas duas portas. Com `Origin: https://rogerin.github.io`, o catálogo retornou 403 na primeira e 200 na segunda com a origem autorizada. Os pedidos OPTIONS para download, preparação e chat retornaram 403 e 204, respectivamente. Uma origem externa de controle recebeu 403 em ambas as portas.
+
+Esses resultados verificam as regras HTTP do servidor. A permissão do navegador, a execução real no Safari e a inferência com os pesos do MedGemma não fazem parte desse teste.
 
 ## Versão 0.6.2 · Conexão com o Ollama
 

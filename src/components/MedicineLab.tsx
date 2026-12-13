@@ -1,17 +1,20 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { readPhoto } from '../lib/media';
 import {
   EXAMPLE, MED_MODELS, prepareCase, runMedicalApi, TASKS,
   type MedicalAnswer, type Provider, type Variant,
 } from '../lib/medicine';
-import { OllamaHelp } from './OllamaHelp';
+import { ollamaPort } from '../lib/ollama-connection';
+import { OllamaHelp, OllamaSession } from './OllamaHelp';
 import { MedicalLoader } from './MedicalLoader';
 import { useMedicalModel } from './useMedicalModel';
 import { useExperiment, type ExperimentProps } from './useExperiment';
 
 export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean }) {
   const { running, run, stop } = useExperiment(props);
-  const model = useMedicalModel(run);
+  const portSelect = useRef<HTMLSelectElement>(null);
+  const [port, setPort] = useState(() => ollamaPort(new URLSearchParams(location.search).get('porta')));
+  const model = useMedicalModel(run, port);
   const [preference, setPreference] = useState<Provider>(() => new URLSearchParams(location.search).get('ollama') === '1' ? 'ollama' : 'browser');
   const [variant, setVariant] = useState<Variant>('e4b');
   const [task, setTask] = useState<keyof typeof TASKS>('summary');
@@ -43,6 +46,22 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
   }
   function switchProvider(next: Provider) {
     clear(); setPreference(next);
+    updateLink(next, port);
+  }
+  function switchPort(value: string) {
+    clear();
+    const next = ollamaPort(value);
+    setPort(next); setPreference('ollama');
+    updateLink('ollama', next);
+    portSelect.current?.focus();
+  }
+  function updateLink(next: Provider, selected: typeof port) {
+    const link = new URL(location.href);
+    if (next === 'ollama') link.searchParams.set('ollama', '1');
+    else link.searchParams.delete('ollama');
+    if (next === 'ollama' && selected === 11435) link.searchParams.set('porta', '11435');
+    else link.searchParams.delete('porta');
+    history.replaceState(history.state, '', link);
   }
   function submit() {
     if (unavailable || running || props.blocked) return;
@@ -64,7 +83,7 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
         setAllowRemote(false);
         const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
         try {
-          finish(await runMedicalApi(input, { provider, url, token, deployment, allowRemote }, requestSignal));
+          finish(await runMedicalApi(input, { provider, url, token, deployment, allowRemote, port }, requestSignal));
         } catch (cause) {
           if (requestSignal.aborted && !signal.aborted) throw new Error('Tempo esgotado após 3 minutos. Confira a implantação ou a memória disponível.');
           throw cause;
@@ -102,13 +121,22 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
               <option value="vertex">Vertex AI · Nuvem</option>
             </select>
           </label>
+          {provider === 'ollama' && <>
+            <label>Conexão local
+              <select ref={portSelect} value={port} onChange={e => switchPort(e.target.value)}>
+                <option value="11434">Aplicativo Ollama · 11434</option>
+                <option value="11435">Sessão temporária · 11435</option>
+              </select>
+            </label>
+            {port === 11435 && !model.ready && !model.step && model.connection !== 'installed' && model.connection !== 'missing' && <OllamaSession />}
+          </>}
           {variant === 'moe' && <p>O 26B exige mais memória. Para carregar no próprio navegador, selecione o E4B.</p>}
         </fieldset>
         {!remote && <MedicalLoader key={resetId} browser={browser} variant={variant} webgpu={props.webgpu}
           resetError={() => setError('')} model={model} blocked={props.blocked || running} cancel={() => { stop(); model.release(); }} />}
         <fieldset disabled={running}>
           {provider === 'ollama' && !model.ready && !model.step &&
-            <OllamaHelp key={Boolean(model.failure || error) ? 'help' : 'normal'} show={Boolean(model.failure || error)} />}
+            <OllamaHelp port={port} switchPort={switchPort} key={Boolean(model.failure || error) ? 'help' : 'normal'} show={Boolean(model.failure || error)} />}
           {remote && <>
             <p>Requer uma implantação do MedGemma 2 compatível com Chat Completions e CORS. O provedor pode registrar e cobrar o processamento.</p>
             <label>URL completa do endpoint
@@ -122,7 +150,7 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
             </label>
             <p>Confira o endereço antes de inserir o token. Ele fica em memória e é apagado ao limpar ou sair desta área.</p>
           </>}
-          <p>Trocar de modelo ou ambiente apaga o caso, os anexos e a resposta.</p>
+          <p>Trocar de modelo{provider === 'ollama' ? ', ambiente ou conexão' : ' ou ambiente'} apaga o caso, os anexos e a resposta.</p>
         </fieldset>
       </div>
       <div className="panel settings">

@@ -124,3 +124,7 @@
 .ollama-help p, .ollama-help h3, .ollama-help details { margin-top: 12px; }
 .ollama-help code { margin: 9px 0; border: 1px solid var(--line); padding: 10px; border-radius: 7px; background: var(--panel); }
 .ollama-help .model-source { text-decoration: underline; text-underline-offset: 3px; }
+.ollama-command { margin-block: 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.ollama-command code { border: 0; margin: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ollama-command .button-quiet { color: var(--accent-strong); width: 100%; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.ollama-help .button-outline { width: 100%; margin-block: 10px 0; white-space: normal; }

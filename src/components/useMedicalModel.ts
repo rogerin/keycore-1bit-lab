@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { hasOllamaModel, type BrowserEvent, type BrowserRequest, type MedicalAnswer, type Variant } from '../lib/medicine';
 import { BUNDLE, type ModelSource } from '../lib/medgemma-cache';
 import { loadOllama, type LoadStep } from '../lib/ollama-load';
+import type { OllamaPort } from '../lib/ollama-connection';
 import type { useExperiment } from './useExperiment';
 
 type Run = ReturnType<typeof useExperiment>['run'];
 
-export function useMedicalModel(run: Run) {
+export function useMedicalModel(run: Run, port: OllamaPort) {
   const worker = useRef<Worker | null>(null);
   const [ready, setReady] = useState(false);
   const [step, setStep] = useState<LoadStep | null>(null);
@@ -32,7 +33,7 @@ export function useMedicalModel(run: Run) {
     setConnection('checking'); setFailure('');
     try {
       const signal = AbortSignal.any([job.signal, AbortSignal.timeout(20000)]);
-      const installed = await hasOllamaModel(variant, signal);
+      const installed = await hasOllamaModel(variant, signal, fetch, port);
       if (probe.current === job) setConnection(installed ? 'installed' : 'missing');
     } catch (error) {
       if (probe.current === job) {
@@ -87,7 +88,7 @@ export function useMedicalModel(run: Run) {
         const assets = new URL('./litert-0.20.1/', document.baseURI).href;
         await exchange({ type: 'load', source, assets }, signal, status => setStep({ status }));
       } else {
-        await loadOllama(variant, signal, update => { if (!signal.aborted) setStep(update); });
+        await loadOllama(variant, signal, update => { if (!signal.aborted) setStep(update); }, fetch, port);
       }
       signal.throwIfAborted();
       setReady(true); setStep(null);
