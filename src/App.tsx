@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { version as APP_VERSION } from '../package.json';
 import LabModes, { currentArea } from './components/LabModes';
 import VisionLab from './components/VisionLab';
@@ -15,6 +15,8 @@ import { DEFAULT_MODEL_KEY, getModel, MODELS, type ModelKey, type ModelSpec } fr
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MAX_NEW_TOKENS, getContextLimits, MIN_CONTEXT_TOKENS, type ContextLimits } from './lib/context-limits';
 import { CONTEXT_SLIDER_STEP, explainContextOverflow } from './lib/context-feedback';
 import type { ChatMessage, Phase, RunResult, TaskMode, WorkerCommand, WorkerEvent } from './types';
+
+const LiveLab = lazy(() => import('./components/LiveLab'));
 
 const baseStages = [
   { title: 'Seu texto entra', label: 'ENTRADA', description: 'A mensagem e as instruções da tarefa compõem o contexto. Na execução local, esse conteúdo é enviado ao Worker do navegador.' },
@@ -307,7 +309,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setArea(currentArea());
-      if (['#texto', '#imagem', '#video', '#medicina'].includes(location.hash)) window.scrollTo({ top: 0, behavior: 'instant' });
+      if (['#texto', '#imagem', '#video', '#medicina', '#gpt-live'].includes(location.hash)) window.scrollTo({ top: 0, behavior: 'instant' });
     };
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
@@ -681,16 +683,17 @@ export default function App() {
     </header>
 
     <main id="inicio">
-      <section className="hero" aria-labelledby="hero-title">
+      {area !== 'gpt-live' && <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <p className="eyebrow">UM EXPERIMENTO KEYCORE</p>
           <h1 id="hero-title"><span>IA local.</span> No seu navegador.</h1>
-          <p>Compare modelos de texto, explore imagens e vídeos ou simule uma consulta com o MedGemma 2.</p>
+          <p>Compare modelos de texto, explore imagens e vídeos ou teste Medicina e GPT-Live-1.2.</p>
         </div>
-        <div className="hero-note"><Icon name="bolt" size={19} /><span>Texto, imagem e vídeo rodam no aparelho.<br /><strong>Em Medicina, você escolhe onde executar.</strong></span></div>
-      </section>
+        <div className="hero-note"><Icon name="bolt" size={19} /><span>Texto, imagem e vídeo rodam no aparelho.<br /><strong>GPT-Live usa a nuvem no modo OpenAI.</strong></span></div>
+      </section>}
 
       <LabModes area={area} />
+      {area === 'gpt-live' && <Suspense fallback={<p role="status">Abrindo o laboratório de voz…</p>}><LiveLab /></Suspense>}
       {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} webgpu={capability?.supported} /></div>}
       {(area === 'imagem' || area === 'video') && <div id={area}><VisionLab key={area} video={area === 'video'} {...experiments}
         insert={content => {
@@ -882,7 +885,7 @@ export default function App() {
 
     <footer>
       <a className="footer-brand" href="https://keycore.com.br" target="_blank" rel="noreferrer">Uma iniciativa <strong>KeyCore.</strong></a>
-      <p>Modelos abertos. Execução local por padrão. Código público.</p>
+      <p>Execução local por padrão. Código público.</p>
       <a href="https://github.com/rogerin/keycore-1bit-lab" target="_blank" rel="noreferrer">Explorar o projeto <Icon name="arrow" size={16} /></a>
     </footer>
   </>;

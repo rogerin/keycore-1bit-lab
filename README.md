@@ -6,7 +6,9 @@ Uma aplicação estática para conversar, classificar mensagens, extrair dados e
 
 ## Estado desta versão
 
-A versão **0.6.3** reúne quatro áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.
+A versão **0.7.0** reúne cinco áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.
+
+Em [GPT-Live-1.2](https://rogerin.github.io/keycore-1bit-lab/#gpt-live), teste áudio, câmera e compartilhamento de tela com transcrição, latência e custo estimado. A demonstração de 30 segundos roda na aba com um roteiro de exemplo. Para conversar com a OpenAI, execute `npm run live:server` em um terminal, insira a chave ali e use no navegador apenas o token gerado. [Guia de uso, segurança e preços](./docs/GPT-LIVE.md).
 
 Para testar Medicina, selecione **E4B** e clique em **Baixar e carregar**. No primeiro download, libere o [acesso ao modelo](https://huggingface.co/litert-community/medgemma-2-e4b-it-litert-lm) e use um token de leitura do Hugging Face. O navegador salva os 4,69 GB do E4B e usa WebGPU para executar os testes. Também é possível selecionar um arquivo local ou usar o Ollama para baixar e carregar E4B ou 26B MoE. Hugging Face e Vertex AI exigem implantação compatível e envio autorizado em cada teste. [Configuração, limites, privacidade e exemplos](./docs/VISAO-E-MEDICINA.md).
 
@@ -177,6 +179,8 @@ O Vite usa caminhos relativos para a aplicação funcionar no subdiretório do p
 | `src/worker/specialist.worker.ts` | Busca por significado com E5 e transcrição local com Whisper |
 | `src/components/VisionLab.tsx`, `src/worker/vision.worker.ts` | Amostragem, detecção e classificação de quadros |
 | `src/components/MedicineLab.tsx`, `src/lib/medicine.ts`, `src/worker/medicine.worker.ts` | Casos simulados, clientes Chat Completions e execução WebGPU por arquivo |
+| `src/components/LiveLab.tsx`, `src/lib/live-*.ts` | Sessões WebRTC, prévia, transcrição e métricas de voz |
+| `scripts/live-server.mjs` | Servidor opcional de sinalização com chave restrita ao processo Node |
 | `src/lib/models.ts` | Catálogo, revisões fixas, formatos e requisitos |
 | `src/lib/context-limits.ts` | Orçamento estimado de memória e limites efetivos por modelo e aparelho |
 | `src/components/PipelineScene.tsx` | Cena Three.js e alternativa textual |
