@@ -16,6 +16,7 @@ import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MAX_NEW_TOKENS, getContextLimits, MIN_C
 import { CONTEXT_SLIDER_STEP, explainContextOverflow } from './lib/context-feedback';
 import type { ChatMessage, Phase, RunResult, TaskMode, WorkerCommand, WorkerEvent } from './types';
 
+const KorinoLab = lazy(() => import('./components/KorinoLab'));
 const LiveLab = lazy(() => import('./components/LiveLab'));
 
 const baseStages = [
@@ -90,6 +91,7 @@ export default function App() {
   const [chromeAi, setChromeAi] = useState<ChromeAiCapabilities | null>(null);
   const [webMcpState, setWebMcpState] = useState<{ supported: boolean; registeredNames: string[] }>({ supported: false, registeredNames: [] });
   const specialistLock = useRef(false);
+  const [medicalGpu, setMedicalGpu] = useState(false);
   const [specialistActive, setSpecialistActive] = useState(false);
   const [workerEpoch, setWorkerEpoch] = useState(0);
   const [recoveryNeeded, setRecoveryNeeded] = useState(false);
@@ -309,7 +311,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setArea(currentArea());
-      if (['#texto', '#imagem', '#video', '#medicina', '#gpt-live'].includes(location.hash)) window.scrollTo({ top: 0, behavior: 'instant' });
+      if (['#texto', '#korino', '#imagem', '#video', '#medicina', '#gpt-live'].includes(location.hash)) window.scrollTo({ top: 0, behavior: 'instant' });
     };
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
@@ -683,7 +685,7 @@ export default function App() {
     </header>
 
     <main id="inicio">
-      {area !== 'gpt-live' && <section className="hero" aria-labelledby="hero-title">
+      {area !== 'gpt-live' && area !== 'korino' && <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <p className="eyebrow">UM EXPERIMENTO KEYCORE</p>
           <h1 id="hero-title"><span>IA local.</span> No seu navegador.</h1>
@@ -693,8 +695,11 @@ export default function App() {
       </section>}
 
       <LabModes area={area} />
+      <Suspense fallback={area === 'korino' ? <p role="status">Abrindo a conversa…</p> : null}>
+        <KorinoLab {...experiments} area={area} medicalGpu={medicalGpu} />
+      </Suspense>
       {area === 'gpt-live' && <Suspense fallback={<p role="status">Abrindo o laboratório de voz…</p>}><LiveLab /></Suspense>}
-      {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} webgpu={capability?.supported} /></div>}
+      {area === 'medicina' && <div id="medicina"><MedicineLab {...experiments} onGpuResident={setMedicalGpu} webgpu={capability?.supported} /></div>}
       {(area === 'imagem' || area === 'video') && <div id={area}><VisionLab key={area} video={area === 'video'} {...experiments}
         insert={content => {
           if (mode !== 'chat') changeTask('chat');

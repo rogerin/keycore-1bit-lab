@@ -4,7 +4,19 @@ Laboratório de IA local em português, com modelos selecionáveis, WebGPU e vis
 
 Uma aplicação estática para conversar, classificar mensagens, extrair dados em JSON e resumir textos. O processamento de geração está implementado em um Web Worker, no navegador. O modo didático pode ser explorado antes de baixar o modelo.
 
-## Estado desta versão
+## Conversar com o Korino
+
+Clique no Korino no canto inferior direito de qualquer área. O **Guia** oferece respostas prontas e sugestões conforme a área, sem baixar modelos. Use o botão de carinha para pedir um aceno, um abraço, uma arrancada ou um cochilo. Para minimizar, use o botão do cabeçalho ou a tecla Esc. As mensagens e os rascunhos ficam na aba até você limpar a conversa ou recarregar a página. Se a resposta chegar com o chat fechado, o Korino exibe um aviso.
+
+Na seção **Korino** (`#korino`), clique em **Reproduzir** ou avance pelas seis perguntas. A simulação usa um roteiro sobre WebGPU, privacidade, atendimento e velocidade. O histórico de exemplo e o registro do teste real ficam separados da geração ao vivo.
+
+Para fazer uma nova pergunta, escolha **Modelo local** e clique em **Baixar e carregar**. O Qwen3 0.6B vem selecionado. O primeiro carregamento usa a rede para buscar o modelo e o runtime. As mensagens são processadas pelo Worker de texto do laboratório. Ao abrir o Korino, o gerador da área Texto só sai da memória se você iniciar uma carga. O modelo continua em memória ao minimizar ou mudar de seção. Use **Liberar modelo** para encerrar o Worker e voltar a usar outro experimento. Trocar de modelo apaga o histórico do modo local. Tempos e velocidade aparecem nas respostas locais concluídas. O contexto combina a identidade da KeyCore, dados do modelo, notas sobre o assunto e os turnos válidos desta conversa.
+
+Com Node 24 e as dependências instaladas, `npm run build:korino` cria `dist/Korino-Flutuante.html`. A simulação funciona sem baixar o modelo. Para o chat livre, use um navegador com WebGPU. Se o navegador restringir a GPU em arquivos locais, sirva a aplicação em localhost ou HTTPS. O cache depende da origem e do navegador.
+
+A demonstração usa o [Korino da KeyCore Tech Hub](https://github.com/KeyCoreSH/korino) com animações, imagem alternativa para movimento reduzido ou WebGL indisponível e [créditos do projeto](public/korino/CREDITOS.md).
+
+## Estado da versão anterior
 
 A versão **0.7.0** reúne cinco áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.
 

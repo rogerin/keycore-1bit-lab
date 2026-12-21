@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { readPhoto } from '../lib/media';
 import {
   EXAMPLE, MED_MODELS, prepareCase, runMedicalApi, TASKS,
@@ -10,7 +10,7 @@ import { MedicalLoader } from './MedicalLoader';
 import { useMedicalModel } from './useMedicalModel';
 import { useExperiment, type ExperimentProps } from './useExperiment';
 
-export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean }) {
+export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean; onGpuResident?: (active: boolean) => void }) {
   const { running, run, stop } = useExperiment(props);
   const portSelect = useRef<HTMLSelectElement>(null);
   const [port, setPort] = useState(() => ollamaPort(new URLSearchParams(location.search).get('porta')));
@@ -31,6 +31,12 @@ export default function MedicineLab(props: ExperimentProps & { webgpu?: boolean 
   const [resetId, setResetId] = useState(0);
   const provider = preference === 'browser' && variant === 'moe' ? 'ollama' : preference;
   const browser = provider === 'browser';
+  const { onGpuResident } = props;
+  useLayoutEffect(() => {
+    if (!browser || !model.ready) return;
+    onGpuResident?.(true);
+    return () => onGpuResident?.(false);
+  }, [browser, model.ready, onGpuResident]);
   const remote = provider === 'huggingface' || provider === 'vertex';
   const spec = MED_MODELS[variant];
   const unavailable = !remote && !model.ready && !(provider === 'ollama' && model.connection === 'installed');

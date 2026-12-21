@@ -1,5 +1,6 @@
 const modes = [
   { id: 'texto', label: 'Texto', hint: 'Conversar e comparar', path: 'M4 5h16v12H9l-5 4V5ZM8 9h8M8 13h5' },
+  { id: 'korino', label: 'Korino', hint: 'IA em conversa', path: 'M12 3v3M10 3h4M5 7h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-5 3v-3H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 11v2m8-2v2M10 15h4' },
   { id: 'imagem', label: 'Imagem', hint: 'Detectar e classificar', path: 'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z' },
   { id: 'video', label: 'Vídeo', hint: 'Analisar quadros', path: 'M3 5h13v14H3zM16 10l5-3v10l-5-3' },
   { id: 'medicina', label: 'Medicina', hint: 'Testar MedGemma 2', path: 'M2 12h5l3-8 4 16 3-8h5' },

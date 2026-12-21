@@ -18,6 +18,7 @@ O projeto usa os componentes abaixo e preserva os termos de seus autores. Os pes
 | hash-wasm | 4.13.0 | [MIT, Dani Biró](./public/licenses/hash-wasm-LICENSE.txt) |
 | Transformers.js | 4.3.2 | [Apache-2.0](https://github.com/huggingface/transformers.js/blob/main/LICENSE) |
 | ONNX Runtime | Resolvido pelo lockfile | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) |
+| [Korino da KeyCore Tech Hub](https://github.com/KeyCoreSH/korino) | SDK 2.0.0 | [Código MIT, personagem e animações CC BY 4.0](./public/korino/CREDITOS.md) |
 | Three.js | 0.183.2 | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE) |
 | React e React DOM | 19.2.4 | [MIT](https://github.com/facebook/react/blob/main/LICENSE) |
 | fflate | 0.8.3, compactação durante o build | [MIT, Arjun Barrett](https://github.com/101arrowz/fflate/blob/master/LICENSE) |
