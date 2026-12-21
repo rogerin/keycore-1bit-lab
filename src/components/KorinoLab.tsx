@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { version as appVersion } from '../../package.json';
 import { guideReply, suggestions } from '../lib/korino-guide';
 import { MODELS, getModel, type ModelKey } from '../lib/models';
 import { sampleQuestion } from '../lib/korino';
@@ -33,7 +34,7 @@ function ModelTrace({ turn }: { turn: Turn }) {
   const { question, model, plan, raw, answer, source, warning, generation, metrics, requestId } = turn;
   function download() {
     exportJson('korino-teste-' + requestId + '.json', {
-      schema: 'korino-test-v1', requestId, question, model, runtime: 'webgpu',
+      schema: 'korino-test-v1', appVersion, requestId, question, model, runtime: 'webgpu',
       assisted: plan.assisted, messages: plan.messages, generation, metrics,
       raw, answer, source, warning, format: plan.format,
     });
@@ -45,7 +46,8 @@ function ModelTrace({ turn }: { turn: Turn }) {
     <details className="kc-trace">
       <summary>Ver saída original e teste</summary>
       <p>{raw}</p>
-      <small>{plan.assisted ? 'Com apoio local' : 'Só modelo'} · {plan.messages.length / 2 - 1} turnos anteriores enviados</small>
+      <small>IA Lab v{appVersion} · {plan.assisted ? 'Com apoio local' : 'Só modelo'}</small>
+      <small>{plan.messages.length / 2 - 1} turnos anteriores enviados</small>
       <small>O arquivo inclui o prompt completo e o histórico enviado ao modelo.</small>
       <button className="kc-link" onClick={download}>Baixar registro JSON</button>
     </details>

@@ -1,6 +1,7 @@
 import { exportJson } from './lib/export-json';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { version as APP_VERSION } from '../package.json';
+import LabVersion from './components/LabVersion';
 import LabModes, { currentArea } from './components/LabModes';
 import VisionLab from './components/VisionLab';
 import MedicineLab from './components/MedicineLab';
@@ -659,11 +660,14 @@ export default function App() {
   return <>
     <a className="skip-link" href={area === 'texto' ? '#laboratorio' : '#' + area}>Ir para o laboratório</a>
     <header className="topbar">
-      <a className="brand" href="#inicio" aria-label="KeyCore IA Lab, início">
-        <img src={theme === 'dark' ? './brand/keycore-logo-dark.png' : './brand/keycore-logo.png'} alt="KeyCore" width={theme === 'dark' ? 384 : 256} height={theme === 'dark' ? 121 : 81} />
-        <span className="brand-divider" aria-hidden="true" />
-        <span className="brand-sub">IA Lab</span>
-      </a>
+      <div className="lab-identity">
+        <a className="brand" href="#inicio" aria-label="KeyCore IA Lab, início">
+          <img src={theme === 'dark' ? './brand/keycore-logo-dark.png' : './brand/keycore-logo.png'} alt="KeyCore" width={theme === 'dark' ? 384 : 256} height={theme === 'dark' ? 121 : 81} />
+          <span className="brand-divider" aria-hidden="true" />
+          <span className="brand-sub">IA Lab</span>
+        </a>
+        <LabVersion />
+      </div>
       {area === 'texto' ? <nav aria-label="Navegação principal">
         <a href="#laboratorio">Modelos</a>
         <a href="#experimento">Laboratório</a>

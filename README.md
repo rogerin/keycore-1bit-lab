@@ -4,6 +4,12 @@ Laboratório de IA local em português, com modelos selecionáveis, WebGPU e vis
 
 Uma aplicação estática para conversar, classificar mensagens, extrair dados em JSON e resumir textos. O processamento de geração está implementado em um Web Worker, no navegador. O modo didático pode ser explorado antes de baixar o modelo.
 
+## Versão e histórico
+
+Clique na versão ao lado da marca para abrir **O que mudou?**. Veja as novidades da versão em uso e expanda as anteriores para comparar. O histórico acompanha o aplicativo, inclusive no HTML portátil, e funciona sem rede. O registro JSON de cada teste do Korino inclui `appVersion`, separado da revisão do modelo.
+
+Para cada nova entrega, atualize o número do pacote e do arquivo de bloqueio com `npm version patch --no-git-tag-version` ou o incremento apropriado. Insira a versão no início de `src/lib/releases.ts` com a data e as mudanças visíveis para o usuário. A suíte confere a correspondência das versões e a ordem das notas.
+
 ## Conversar com o Korino
 
 Clique no Korino no canto inferior direito de qualquer área. O **Guia** oferece respostas prontas e sugestões conforme a área, sem baixar modelos. Use o botão de carinha para pedir um aceno, um abraço, uma arrancada ou um cochilo. Para minimizar, use o botão do cabeçalho ou a tecla Esc. As mensagens e os rascunhos ficam na aba até você limpar a conversa ou recarregar a página. Se a resposta chegar com o chat fechado, o Korino exibe um aviso.

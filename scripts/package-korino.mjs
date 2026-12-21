@@ -11,6 +11,7 @@ const script = text => '<script>' + text.replace(/<\/script/gi, '<\\/script') + 
 // ONNX Runtime's two relative fallback URLs would each inline the same
 // 27 MB binary in library mode. Match the CDN and exact installed version
 // used by Transformers.js. Fetch only after the visitor asks to load a model.
+const { version } = JSON.parse(read('package.json'));
 const ort = JSON.parse(read('node_modules/onnxruntime-web/package.json'));
 const wasm = 'ort-wasm-simd-threaded.asyncify.wasm';
 const wasmURL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@' + ort.version + '/dist/' + wasm;
@@ -45,15 +46,15 @@ const licenses = ['korino/LICENSE','korino/CREDITOS.md','korino/THREE-LICENSE.tx
   ...['react','react-dom','transformers','onnxruntime'].map(name => 'licenses/' + name + '-LICENSE.txt')];
 const html = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Korino flutuante | KeyCore IA Lab</title>
+<title>Korino flutuante | KeyCore IA Lab v${esc(version)}</title>
 <style>${base}\n${css.source}
 :root {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
 main,.topbar{max-width:1240px}main{padding-top:clamp(18px,4vh,48px)}
 .kr-reading{max-width:760px;margin:0 auto;padding:24px;font-size:17px;line-height:1.65}
 .kr-reading p{margin:14px 0}.topbar .theme-switch button{width:auto;padding:0 10px}
-@media(max-width:450px){.topbar .brand img{width:108px}.topbar{gap:6px}.topbar .brand-divider,.topbar .brand-sub{display:none}}
+@media(max-width:374px){.topbar .theme-switch button{padding:0 6px;font-size:11px}}
 </style></head><body><div id="root">
-<article class="kr-reading"><img alt="Korino" width="124" height="124" src="data:image/png;base64,${readFileSync('src/assets/korino.png').toString('base64')}"><h1>Converse com o Korino</h1><p>Abra este HTML no navegador para interagir com o Korino no canto inferior direito.</p><p>KeyCore IA Lab · Conversa simulada</p>
+<article class="kr-reading"><img alt="Korino" width="124" height="124" src="data:image/png;base64,${readFileSync('src/assets/korino.png').toString('base64')}"><h1>Converse com o Korino</h1><p>Abra este HTML no navegador para interagir com o Korino no canto inferior direito.</p><p>KeyCore IA Lab v${esc(version)} · Conversa simulada</p>
 ${tour.map(t => '<p><b>Você</b> ' + esc(t.question) + '</p><p><b>Korino</b> ' + esc(t.answer) + '</p>').join('\n')}
 </article></div>
 ${script(read('public/korino/corino.min.js'))}
