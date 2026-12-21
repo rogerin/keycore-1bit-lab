@@ -1,3 +1,4 @@
+import { exportJson } from './lib/export-json';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { version as APP_VERSION } from '../package.json';
 import LabModes, { currentArea } from './components/LabModes';
@@ -78,12 +79,6 @@ function Icon({ name, size = 18 }: { name: 'arrow' | 'external' | 'play' | 'paus
 }
 
 const number = (value: number | null | undefined, digits = 1) => value == null || !Number.isFinite(value) ? 'N/D' : value.toLocaleString('pt-BR', { maximumFractionDigits: digits });
-function exportJson(name: string, value: unknown) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json;charset=utf-8' }));
-  const anchor = document.createElement('a');
-  anchor.href = url; anchor.download = name; anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 
 export default function App() {
   const [area, setArea] = useState(currentArea);

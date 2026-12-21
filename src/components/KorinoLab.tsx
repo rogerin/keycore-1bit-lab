@@ -4,7 +4,8 @@ import { MODELS, getModel, type ModelKey } from '../lib/models';
 import { sampleQuestion } from '../lib/korino';
 import type { ExperimentProps } from './useExperiment';
 import type { Area } from './LabModes';
-import { useKorinoChat } from './useKorinoChat';
+import { exportJson } from '../lib/export-json';
+import { useKorinoChat, type Turn } from './useKorinoChat';
 import KorinoAvatar from './KorinoAvatar';
 import KorinoTour from './KorinoTour';
 import { Mark } from './KorinoIcon';
@@ -26,6 +27,30 @@ type Mode = 'guide' | 'model';
 const gestures = ['Acena', 'Me dá um abraço', 'Ativa o turbo', 'Tira um cochilo'];
 const number = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const dots = <span className="kr-dots" role="status" aria-label="Korino está pensando"><i/><i/><i/></span>;
+
+function ModelTrace({ turn }: { turn: Turn }) {
+  if (turn.stopped || turn.pending || !turn.metrics) return null;
+  const { question, model, plan, raw, answer, source, warning, generation, metrics, requestId } = turn;
+  function download() {
+    exportJson('korino-teste-' + requestId + '.json', {
+      schema: 'korino-test-v1', requestId, question, model, runtime: 'webgpu',
+      assisted: plan.assisted, messages: plan.messages, generation, metrics,
+      raw, answer, source, warning, format: plan.format,
+    });
+  }
+  return <>
+    <small className="kc-source">{source}</small>
+    {warning && <p className="kc-error">{warning}</p>}
+    <small className="kc-metrics">{metrics.outputTokens} tokens do modelo{metrics.ttftMs != null && ' · Início em ' + number(metrics.ttftMs) + ' ms'}{metrics.decodeTps != null && ' · ' + number(metrics.decodeTps) + ' tokens/s'}</small>
+    <details className="kc-trace">
+      <summary>Ver saída original e teste</summary>
+      <p>{raw}</p>
+      <small>{plan.assisted ? 'Com apoio local' : 'Só modelo'} · {plan.messages.length / 2 - 1} turnos anteriores enviados</small>
+      <small>O arquivo inclui o prompt completo e o histórico enviado ao modelo.</small>
+      <button className="kc-link" onClick={download}>Baixar registro JSON</button>
+    </details>
+  </>;
+}
 
 export default function KorinoLab({ area = 'korino', medicalGpu = false, ...props }: ExperimentProps & { area?: Area; medicalGpu?: boolean }) {
   const blocked = props.blocked || medicalGpu;
@@ -246,10 +271,11 @@ export default function KorinoLab({ area = 'korino', medicalGpu = false, ...prop
               <p className="kc-question">{m.question}</p>
               <div className="kc-answer">{m.answer || (m.pending ? dots : 'Sem resposta.')}</div>
               {m.stopped ? <button className="kc-link" disabled={chat.busy} onClick={() => show(m.question)}>Revisar pergunta</button> :
-                m.metrics && <small className="kc-metrics">{m.metrics.outputTokens} tokens{m.metrics.ttftMs != null && ' · Início em ' + number(m.metrics.ttftMs) + ' ms'}{m.metrics.decodeTps != null && ' · ' + number(m.metrics.decodeTps) + ' tokens/s'}</small>}
+                <ModelTrace turn={m}/>}
             </div>)}
             {!chat.ready && <div className="kc-setup">
               <p>Escolha um modelo para gerar respostas no seu navegador com WebGPU. O primeiro carregamento usa a internet.</p>
+              <small>O apoio local confere contas simples, capitais da UE e formatos. Também ajuda na triagem de acesso. Desmarque para testar só o modelo.</small>
               <select aria-label="Modelo de texto do Korino" disabled={chat.loading} value={chat.key} onChange={e => chat.select(e.target.value as ModelKey)}>
                 {MODELS.map(m => <option value={m.key} key={m.key}>{m.name} · {m.downloadMB} MB</option>)}
               </select>
@@ -270,7 +296,10 @@ export default function KorinoLab({ area = 'korino', medicalGpu = false, ...prop
         </div>
         <div className="kc-bottom">
           {!guide && <div role="status" className="kc-info">
-            <span>{chat.loading || chat.busy ? chat.status : chat.ready ? 'WebGPU · ' + model.name : 'Processamento no aparelho'}</span>
+            {working ? <span>{chat.status}</span> : <label className="kc-assisted">
+              <input type="checkbox" checked={chat.assisted} onChange={e => chat.setAssisted(e.target.checked)} />
+              Apoio local
+            </label>}
             {chat.ready && <button className="kc-link" disabled={chat.busy} onClick={chat.release}>Liberar modelo</button>}
           </div>}
           {guide && gesturesOpen && <div id="kc-gestures" className="kc-gestures" role="group" aria-label="Pedir um gesto ao Korino">
@@ -288,7 +317,7 @@ export default function KorinoLab({ area = 'korino', medicalGpu = false, ...prop
             {chat.busy ? <button type="button" title="Interromper" aria-label="Interromper resposta" onClick={chat.stop}><Mark name="stop"/></button> :
               <button type="submit" title="Enviar" aria-label="Enviar pergunta" disabled={working || !showOptions || !drafts[mode].trim()}><Mark name="send"/></button>}
           </form>
-          <small>{guide ? 'Guia com respostas prontas · Sem download' : 'Respostas geradas localmente podem conter erros.'}</small>
+          <small>{guide ? 'Guia com respostas prontas · Sem download' : chat.assisted ? 'Consulte a saída original abaixo de cada resposta.' : 'Só modelo · Respostas sem correção local.'}</small>
         </div>
       </div>
       {bubble && <div className="kc-hint" onPointerEnter={e => {if (e.pointerType === 'mouse') hoverIn();}} onPointerLeave={hoverOut}>
