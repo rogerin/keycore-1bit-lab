@@ -6,7 +6,7 @@ import { zipSync } from 'fflate';
 const dist = new URL('../dist/', import.meta.url);
 const name = 'KeyCore-IA-Lab';
 const entries = { 'index.html': readFileSync(new URL('index.html', dist)) };
-for (const dir of ['assets', 'brand', 'licenses', 'litert-0.20.1']) {
+for (const dir of ['assets', 'brand', 'korino', 'licenses', 'litert-0.20.1']) {
   const root = new URL(dir + '/', dist);
   for (const item of readdirSync(root, { withFileTypes: true })) {
     if (item.isFile() && !item.name.startsWith('.'))

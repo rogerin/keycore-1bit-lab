@@ -45,7 +45,10 @@ const phase = (value: Phase, detail?: string, requestId?: string) => {
 
 // Downloads are public model/runtime assets only. No inference endpoint exists.
 env.allowLocalModels = false;
-env.useBrowserCache = true;
+// A local HTML file can have WebGPU but no Cache Storage. In that case
+// leave the model in memory for this session without requiring a cache.
+try { env.useBrowserCache = typeof caches !== 'undefined'; }
+catch { env.useBrowserCache = false; }
 env.useWasmCache = true;
 env.cacheKey = 'keycore-1bit-lab-model-v1';
 if (env.backends.onnx.wasm) {

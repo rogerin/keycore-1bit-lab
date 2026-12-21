@@ -1,0 +1,76 @@
+.lab-modes:has(a[href="#korino"][aria-current]) { margin-block: 22px 24px; }
+.kr { --pad: clamp(20px, 2.45vw, 36px); container-type: inline-size; color: var(--ink); }
+.kr button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; border: 0; background: transparent; font-weight: 600; font-size: 14px; line-height: 1.3; padding: 0; min-height: 42px; }
+.kr-heading, .kr-note, .kr-actions, .kr-topic { display: flex; align-items: center; gap: 10px; }
+.kr-heading, .kr-note, .kr-topic { justify-content: space-between; }
+.kr-heading { margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
+.kr h1 { font-size: clamp(28px, 3vw, 42px); font-weight: 600; line-height: 1.2; letter-spacing: -.048em; }
+.kr h1 span { background: linear-gradient(110deg, var(--magenta) 10%, #9e49c5 50%, var(--cyan)); color: transparent; background-clip: text; }
+.kr-grid { display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr); border: 1px solid var(--line); border-radius: 24px; background: var(--panel); overflow: clip; box-shadow: 0 12px 36px #10234506; }
+.kr-stage { position: relative; display: grid; place-items: center; background: radial-gradient(ellipse at 100% 105%, #034661, transparent 57%), radial-gradient(circle at 0 0, #512255, transparent 59%), #0d1832; isolation: isolate; overflow: hidden; min-height: 430px; }
+.kr-stage:before { position: absolute; content: ''; inset: 0; background: radial-gradient(circle, #edf7ff3b .9px, transparent 1px) center / 19px 19px; mask-image: radial-gradient(ellipse, transparent 17%, #000 110%); }
+.kr-stage:after { content: ''; position: absolute; bottom: 15%; width: 50%; height: 6%; background: radial-gradient(ellipse, #03071aa8, transparent 70%); z-index: -1; }
+.kr-stage > svg { position: absolute; inset: 0 0 8%; margin: auto; width: 100%; height: 88%; max-width: 490px; max-height: 370px; }
+.kr-tag { position: absolute; bottom: 5.5%; display: flex; align-items: center; gap: 10px; color: #eff6ff; font-size: 13px; letter-spacing: .01em; }
+.kr-tag i { border-radius: 50%; width: 7px; height: 7px; background: #7ce5f9; box-shadow: 0 0 0 4px #78f2fc19; }
+.kr-panel { display: flex; flex-direction: column; padding: var(--pad); min-width: 0; }
+.kr-topic { color: var(--text-secondary); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.kr-topic span:first-child { color: var(--accent-strong); }
+.kr-progress { display: flex; gap: 6px; margin-top: 12px; }
+.kr-progress i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); }
+.kr-progress .seen { background: var(--magenta); }
+.kr-scene { display: flex; flex-direction: column; justify-content: center; flex: 1; gap: 22px; min-height: 330px; padding-block: 26px; }
+.kr-you, .kr-bot { white-space: pre-wrap; overflow-wrap: anywhere; font-size: clamp(16px, 1.45vw, 20px); line-height: 1.56; letter-spacing: -.012em; }
+.kr-you { width: fit-content; max-width: 89%; align-self: flex-end; margin-left: auto; }
+.kr-you b, .kr-bot b { display: block; font-size: 13px; font-weight: 600; letter-spacing: normal; color: var(--accent-strong); margin-bottom: 7px; }
+.kr-you b { text-align: right; color: var(--text-secondary); }
+.kr-you p { padding: 13px 18px; border-radius: 18px 18px 4px 18px; background: var(--surface); color: var(--ink); }
+.kr-bot p { color: var(--text-strong); }
+.kr-dots { display: flex; align-items: center; gap: 5px; min-height: 3em; }
+.kr-dots i { height: 7px; width: 7px; background: var(--magenta); border-radius: 50%; animation: kr-bob .6s infinite alternate; }
+.kr-dots i:nth-child(2) { animation-delay: .1s; }
+.kr-dots i:nth-child(3) { animation-delay: .2s; }
+@keyframes kr-bob { to { transform: translateY(-5px); opacity: .5; } }
+.kr-actions { justify-content: end; margin-top: auto; }
+.kr .kr-plain { margin-right: auto; color: var(--text-secondary); font-size: 13px; }
+.kr .kr-prev, .kr .kr-primary { padding: 0 16px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; }
+.kr .kr-prev[aria-label] { padding: 0; width: 44px; flex-shrink: 0; }
+.kr .kr-primary { background: var(--button); color: var(--button-text); border-color: transparent; }
+.kr .kr-primary:enabled:hover { background: var(--button-hover); }
+.kr :is(.kr-plain,.kr-prev):enabled:hover { color: var(--accent-strong); }
+.kr .kr-prev:enabled:hover { border-color: var(--accent-border); }
+.kr-note, .kr-credit, .kr-transcript { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+.kr-note { padding-right: 108px; margin: 12px 0; flex-wrap: wrap; min-height: 38px; gap: 4px 12px; }
+.kr-note .kr-plain { color: var(--accent-strong); margin: 0; }
+.kr-credit { padding-bottom: 94px; color: var(--muted); font-size: 12px; margin: 20px 0; }
+.kr-credit a:hover { text-decoration: underline; }
+.kr-transcript summary { font-weight: 550; cursor: pointer; width: fit-content; padding-block: 6px; }
+.kr-transcript div { border-top: 1px solid var(--line); margin-top: 12px; padding: 16px 0 4px; font-size: 15px; max-width: 800px; }
+.kr-transcript p+p { margin-top: 6px; }
+.kr-transcript b { color: var(--text-strong); margin-right: 6px; }
+.kr-transcript p+p b { color: var(--accent-strong); }
+@container (max-width: 805px) {
+  .kr-grid { grid-template-columns: minmax(0,1fr); }
+  .kr-stage { min-height: 0; height: clamp(174px, 28svh, 260px); }
+  .kr-tag { font-size: 11px; }
+  .kr-scene { min-height: 0; gap: 16px; padding-block: 19px; }
+  .kr-stage > svg { height: 78%; inset: 0 0 13%; }
+  .kr-heading { gap: 14px; margin-bottom: 16px; }
+}
+@container (max-width: 500px) {
+  .kr-grid { border-radius: 18px; }
+  .kr-panel { padding: 17px; }
+  .kr .kr-primary { font-size: 13px; padding: 0 12px; gap: 5px; }
+  .kr .kr-plain { font-size: 12px; gap: 5px; }
+  .kr-actions { gap: 7px; }
+  .kr-note { padding-right: 0; margin-top: 14px; }
+  .kr-tour .kr-actions .kr-plain { font-size: 0; gap: 0; width: 38px; border-radius: 10px; background: var(--surface); flex-shrink: 0; }
+  .kr .kr-prev[aria-label] { width: 38px; min-height: 42px; }
+  .kr .kr-primary { min-height: 42px; }
+  .kr-you { max-width: 96%; }
+  .kr-you p { padding: 10px 14px; }
+  .kr-scene { min-height: 290px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kr-dots i { animation: none; }
+}

@@ -1,6 +1,6 @@
 .lab-modes {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 5px;
   gap: 4px;
   background: var(--surface-soft);
@@ -12,7 +12,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 15px clamp(9px, 1.6vw, 24px);
+  padding: 15px clamp(8px, 1vw, 16px);
   border: 1px solid transparent;
   border-radius: 10px;
   color: var(--text);
@@ -82,7 +82,7 @@
 @media (min-width: 720px) and (max-width: 1059px) {
   .model-catalog .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 1120px) {
+@media (max-width: 1250px) {
   .lab-modes small { display: none; }
   .lab-modes a { justify-content: center; gap: 8px; padding: 14px 4px; }
 }
@@ -90,7 +90,7 @@
   .experiment-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 740px) {
-  .lab-modes { margin-bottom: 20px; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(89px, 1.35fr); gap: 1px; padding: 3px; }
+  .lab-modes { margin-bottom: 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; padding: 3px; }
   .lab-modes a { flex-direction: column; font-size: clamp(10px, 2.8vw, 13px); gap: 6px; padding: 10px 0; }
 }
 @media (max-width: 600px) {
