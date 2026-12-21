@@ -40,7 +40,7 @@ export function guideReply(question: string, area: string, previousTopic?: strin
     return reply('cochilo', 'Uma paradinha nos boxes… Já volto!', 'session.sleep');
 
   if (/quem (e |eh )?(o )?(korino|voce|vc|tu)\b|se apresente|seu nome|o que voce faz|como voce funciona/.test(q))
-    return reply('korino', 'Sou o Korino, mascote da KeyCore Tech Hub. No Guia, uso respostas prontas sobre o laboratório. Em “Modelo local”, quem cria cada resposta é o modelo que você carregar.', 'session.opened');
+    return reply('korino', 'Sou o Korino, mascote da KeyCore Tech Hub. No Guia, uso respostas prontas sobre o laboratório. Em “Modelo local”, você pode comparar a saída do modelo com a resposta que passou pelo apoio local.', 'session.opened');
   if (/^(oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|fala|salve)( korino)?( tudo bem)?$/.test(q))
     return reply('oi', `Opa! Sou o Korino. Bora explorar o laboratório? Uma boa pergunta pra começar é “${suggestions(area)[0]}”`, 'session.opened');
 

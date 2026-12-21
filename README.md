@@ -16,6 +16,19 @@ Com Node 24 e as dependências instaladas, `npm run build:korino` cria `dist/Kor
 
 A demonstração usa o [Korino da KeyCore Tech Hub](https://github.com/KeyCoreSH/korino) com animações, imagem alternativa para movimento reduzido ou WebGL indisponível e [créditos do projeto](public/korino/CREDITOS.md).
 
+### Comparar o modelo e o Korino
+
+**Apoio local** vem ligado no chat do modo **Modelo local**. O modelo continua gerando uma saída em todas as perguntas. A origem de cada resposta aparece abaixo do balão. Os tokens e tempos se referem à geração original. Desmarque **Apoio local** para usar o fluxo anterior sem revisão. As mensagens do Guia ficam separadas.
+
+- Na conversa assistida, o Korino usa até quatro pares recentes e completos. Para perguntas independentes reconhecidas, prepara uma solicitação sem o diálogo anterior. Por exemplo, depois de uma pergunta sobre uma capital da UE, “E a da Espanha?” passa a ser “Qual é a capital da Espanha?”. O histórico visível continua intacto.
+- Uma calculadora local cobre uma operação entre inteiros, com divisão apenas quando exata. A referência de capitais cobre os 27 países da [tabela de Estados-Membros da União Europeia](https://op.europa.eu/o/opportal-service/download-handler?format=pdf&identifier=7eee7159-da2b-11f0-8da2-01aa75ed71a1&language=en&part=&productionSystem=cellar#page=63). Nesses casos a resposta final vem da referência ou da calculadora, mesmo se o modelo chegou ao mesmo resultado.
+- O Korino confere formatos simples e remove cercas Markdown quando o conteúdo é JSON válido. A validação sintática não comprova os valores dos campos. Saídas que falham na validação recebem aviso e ficam fora do contexto assistido.
+- Em casos reconhecidos de falha de catraca, o Korino pede uma investigação baseada nos registros. Uma verificação por termos procura indícios de orientação útil. Quando faltam, aparece um roteiro local identificado. O Korino não consulta a academia. Pedidos de classificação e extração seguem o fluxo próprio.
+
+Para reproduzir uma sequência, limpe a conversa, escolha o mesmo modelo e envie os mesmos textos na mesma ordem. Use **Ver saída original e teste** e **Baixar registro JSON** em cada resposta. O arquivo contém a pergunta digitada, as mensagens efetivas com as instruções e o histórico, a revisão do modelo, a configuração de geração, as métricas e os dois textos. Use exemplos fictícios e revise o arquivo antes de compartilhá-lo.
+
+Repita a sequência com o apoio desligado. Para medir a influência do histórico, mantenha o texto completo da pergunta idêntico e altere apenas as mensagens anteriores. Registre separadamente acerto factual, formato, utilidade e intervenções locais. Inclua também casos novos, sem resposta única e fora da cobertura das regras. Uma resposta corrigida por ferramenta não conta como acerto do modelo.
+
 ## Estado da versão anterior
 
 A versão **0.7.0** reúne cinco áreas. [Texto](https://rogerin.github.io/keycore-1bit-lab/#texto) compara seis geradores por modelo, tarefa e uso da cena 3D. [Imagem](https://rogerin.github.io/keycore-1bit-lab/#imagem) e [Vídeo](https://rogerin.github.io/keycore-1bit-lab/#video) usam YOLOS Tiny ou ResNet-18 quantizados. [Medicina](https://rogerin.github.io/keycore-1bit-lab/#medicina) é um ambiente isolado para consultas simuladas com MedGemma 2. Não insira dados de pacientes nem use os resultados para decisões clínicas.

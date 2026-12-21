@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import TextWorker from '../worker/inference.worker.ts?worker';
-import { DEFAULT_MAX_NEW_TOKENS, type ContextLimits } from '../lib/context-limits';
+import { DEFAULT_MAX_NEW_TOKENS } from '../lib/context-limits';
 import { getModel, type ModelKey } from '../lib/models';
-import { korinoMessages } from '../lib/korino';
-import type { ChatMessage, Metrics, WorkerCommand, WorkerEvent } from '../types';
+import { needsReview, planReply, reviewReply, type ReplyPlan } from '../lib/korino-response';
+import type { Metrics, RunResult, WorkerCommand, WorkerEvent } from '../types';
 import type { ExperimentProps } from './useExperiment';
 
-type Turn = {
+type Ready = Extract<WorkerEvent, {type: 'ready'}>;
+export type Turn = {
+  plan: ReplyPlan;
+  model: RunResult['model'];
+  requestId: string;
+  generation?: RunResult['generation'];
+  raw?: string;
+  source?: string;
+  warning?: string;
   question: string;
   answer: string;
   pending: boolean;
@@ -17,7 +25,7 @@ type Turn = {
 type Session = {
   worker: Worker;
   unlock: () => void;
-  limits?: ContextLimits;
+  ready?: Ready;
   requestId?: string;
   stopping?: boolean;
 };
@@ -32,6 +40,7 @@ export function useKorinoChat(props: ExperimentProps) {
   const [stage, setStage] = useState<'idle' | 'loading' | 'ready' | 'generating'>('idle');
   const [status, setStatus] = useState(idle);
   const [error, setError] = useState('');
+  const [assisted, setAssisted] = useState(true);
   const [items, setItems] = useState<Turn[]>([]);
 
   function close() {
@@ -65,7 +74,7 @@ export function useKorinoChat(props: ExperimentProps) {
   // Input validation leaves the model usable. A failed runtime must be replaced.
   function fail(message: string, fatal = true) {
     const current = session.current;
-    if (fatal || !current?.limits) release();
+    if (fatal || !current?.ready) release();
     else {
       current.requestId = undefined;
       setStage('ready');
@@ -106,7 +115,7 @@ export function useKorinoChat(props: ExperimentProps) {
           if (!data.supported) fail(data.reason || 'WebGPU indisponível neste navegador.');
           break;
         case 'progress':
-          if (!current.limits) {
+          if (!current.ready) {
             const progress = data.total > 0 ? Math.min(100, Math.floor(data.loaded * 100 / data.total)) + '%'
               : Math.round(data.loaded / 1e6) + ' MB';
             setStatus(`Carregando ${getModel(key).name} · ${progress}`);
@@ -116,12 +125,14 @@ export function useKorinoChat(props: ExperimentProps) {
           if (data.detail && data.phase !== 'error' && !current.stopping) setStatus(data.detail);
           break;
         case 'ready':
-          current.limits = data.limits;
+          current.ready = data;
           setStage('ready');
           setStatus(`${getModel(key).name} pronto.`);
           break;
         case 'text':
-          updateTurn(turn => ({ ...turn, answer: turn.answer + data.textDelta }));
+          // A draft can contain incorrect numbers or malformed JSON. Show it only
+          // in the raw trace after review. Ordinary responses still stream.
+          updateTurn(turn => needsReview(turn.plan) ? turn : { ...turn, answer: turn.answer + data.textDelta });
           break;
         case 'complete': {
           current.requestId = undefined;
@@ -130,8 +141,12 @@ export function useKorinoChat(props: ExperimentProps) {
           const empty = !data.text.trim();
           if (empty && !data.stopped) setError('O modelo não gerou texto. Tente reformular a pergunta.');
           setStatus(data.stopped ? 'Resposta interrompida.' : 'Modelo pronto.');
-          updateTurn(turn => ({ ...turn, answer: data.text, pending: false,
-            stopped: data.stopped || empty, metrics: data.metrics }));
+          updateTurn(turn => {
+            const stopped = data.stopped || empty;
+            const result = stopped ? { answer: data.text } : reviewReply(turn.plan, data.text);
+            return { ...turn, ...result, raw: data.text, pending: false, stopped,
+              metrics: data.metrics, generation: data.generation };
+          });
           break;
         }
         case 'error':
@@ -146,23 +161,20 @@ export function useKorinoChat(props: ExperimentProps) {
   function ask(input: string) {
     const current = session.current;
     const question = input.trim();
-    if (!question || !current?.limits || current.requestId) return;
-    const history: ChatMessage[] = [];
-    for (const turn of items) {
-      if (turn.pending || turn.stopped || !turn.answer.trim()) continue;
-      history.push({ role: 'user', content: turn.question }, { role: 'assistant', content: turn.answer });
-    }
-    const messages = korinoMessages(getModel(key), history, question);
-    const { maxContextTokens, maxOutputTokens } = current.limits;
+    if (!question || !current?.ready || current.requestId) return;
+    const plan = planReply(getModel(key), items, question, assisted);
+    const { modelId: id, revision, runtimeVersion, dtype, limits } = current.ready;
+    const { maxContextTokens, maxOutputTokens } = limits;
     const requestId = String(++sequence.current);
     current.requestId = requestId;
     current.stopping = false;
     setStage('generating');
     setError('');
     setStatus('Korino está pensando…');
-    setItems(previous => [...previous, { question, answer: '', pending: true }]);
+    setItems(previous => [...previous, { question, answer: '', pending: true,
+      plan, requestId, model: { key, id, revision, runtimeVersion, dtype } }]);
     // The Worker validates the entire prompt with this model's actual tokenizer.
-    send({ type: 'generate', modelKey: key, requestId, messages, contextLimit: maxContextTokens,
+    send({ type: 'generate', modelKey: key, requestId, messages: plan.messages, contextLimit: maxContextTokens,
       maxNewTokens: Math.min(DEFAULT_MAX_NEW_TOKENS, maxOutputTokens, Math.floor(maxContextTokens / 3)) });
   }
 
@@ -178,9 +190,9 @@ export function useKorinoChat(props: ExperimentProps) {
     if (session.current?.requestId) return;
     setItems([]);
     setError('');
-    if (session.current?.limits) setStatus('Modelo pronto.');
+    if (session.current?.ready) setStatus('Modelo pronto.');
   }
 
-  return { key, select, load, release, ready: stage === 'ready' || stage === 'generating',
+  return { key, select, load, release, assisted, setAssisted, ready: stage === 'ready' || stage === 'generating',
     loading: stage === 'loading', busy: stage === 'generating', status, error, items, ask, stop, clear };
 }
